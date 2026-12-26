@@ -19,3 +19,6 @@ cache/
 
 # Broken older draft
 scratch.py
+
+# Clojure
+.cpcache/

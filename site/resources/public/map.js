@@ -1,0 +1,89 @@
+// The map. htmx handles the list and the panel; this keeps the map in step with them.
+const RED = "#d92d20", BLUE = "#2563eb", PURPLE = "#8b2fc9", GRAY = "#6b7280", BLACK = "#111827";
+
+const map = new maplibregl.Map({
+  container: "map",
+  style: "https://tiles.openfreemap.org/styles/positron",
+  bounds: [[-93.33, 44.89], [-93.19, 45.052]],
+});
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+
+const panel = document.getElementById("panel");
+const layers = ["protection_gap", "missing_link", "dead_end"];
+const loaded = fetch("/gaps.geojson").then((r) => r.json());
+let selected = null;
+
+map.on("load", async () => {
+  map.addSource("gaps", { type: "geojson", data: await loaded, promoteId: "script_id" });
+  const only = (type) => ["==", ["get", "type"], type];
+  const picked = (yes, no) => ["case", ["boolean", ["feature-state", "picked"], false], yes, no];
+
+  map.addLayer({
+    id: "protection_gap", type: "fill", source: "gaps", filter: only("protection_gap"),
+    paint: { "fill-color": RED, "fill-opacity": picked(0.7, 0.35) },
+  });
+  map.addLayer({
+    id: "protection_gap_edge", type: "line", source: "gaps", filter: only("protection_gap"),
+    paint: { "line-color": RED, "line-width": picked(3, 1.5) },
+  });
+  map.addLayer({
+    id: "missing_link", type: "line", source: "gaps", filter: only("missing_link"),
+    layout: { "line-cap": "round" },
+    paint: {
+      "line-color": ["match", ["get", "status"], "no bike lane", BLUE, "shared lane only", PURPLE, GRAY],
+      "line-width": picked(10, 6),
+    },
+  });
+  map.addLayer({
+    id: "dead_end", type: "circle", source: "gaps", filter: only("dead_end"),
+    paint: {
+      "circle-color": BLACK, "circle-radius": picked(9, 4.5),
+      "circle-stroke-color": "#fff", "circle-stroke-width": 1.5,
+    },
+  });
+
+  for (const layer of layers) {
+    map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
+    map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
+  }
+  map.on("click", (e) => {
+    const [hit] = map.queryRenderedFeatures(e.point, { layers: [...layers].reverse() });
+    if (!hit) return;
+    htmx.ajax("GET", `/gaps/${hit.properties.script_id}`, "#panel");
+    pick(hit.properties.script_id);
+  });
+  show(document.querySelector("[data-filter][aria-pressed=true]").dataset.filter);
+});
+
+function show(type) {
+  for (const layer of [...layers, "protection_gap_edge"]) {
+    if (!map.getLayer(layer)) return;
+    map.setLayoutProperty(layer, "visibility", !type || layer.startsWith(type) ? "visible" : "none");
+  }
+}
+
+function pick(id) {
+  if (!map.getSource("gaps")) return;
+  if (selected) map.setFeatureState({ source: "gaps", id: selected }, { picked: false });
+  if (id) map.setFeatureState({ source: "gaps", id }, { picked: true });
+  selected = id;
+}
+
+async function zoomTo(id) {
+  const gap = (await loaded).features.find((f) => f.properties.script_id === id);
+  const bounds = new maplibregl.LngLatBounds();
+  const add = (c) => (typeof c[0] === "number" ? bounds.extend(c) : c.forEach(add));
+  add(gap.geometry.coordinates);
+  // On phones the panel fills the top of the map, so keep the gap below it
+  const phone = map.getContainer().clientWidth < 600;
+  const padding = phone ? { top: 190, bottom: 60, left: 40, right: 40 } : 60;
+  map.fitBounds(bounds, { padding, maxZoom: 16 });
+}
+
+document.addEventListener("click", (e) => {
+  const row = e.target.closest("[data-gap]");
+  const filter = e.target.closest("[data-filter]");
+  if (row) { pick(row.dataset.gap); zoomTo(row.dataset.gap); }
+  if (filter) { show(filter.dataset.filter); pick(null); panel.replaceChildren(); }
+  if (e.target.closest(".close")) { pick(null); panel.replaceChildren(); }
+});

@@ -1,0 +1,88 @@
+(ns bike-gaps.views
+  (:require [bike-gaps.gaps :as gaps]
+            [hiccup.page :as page]
+            [hiccup2.core :as h]))
+
+(def types
+  "Gap types in the order the filter buttons show them."
+  [["protection_gap" {:one "Protection gap" :many "Protection gaps"
+                      :about "Separated paths meet this street, but along it there's only a painted lane."}]
+   ["missing_link" {:one "Missing link" :many "Missing links"
+                    :about "Joining these streets would connect two separate parts of the bike network."}]
+   ["dead_end" {:one "Dead end" :many "Dead ends"
+                :about "A bike route stops here without connecting to another one."}]])
+
+(def info (into {} types))
+
+(defn- dot
+  "Colored dot matching the gap's color on the map."
+  [{:keys [type status]}]
+  [:span.dot {:class [type (case status
+                             "shared lane only" "shared"
+                             "needs checking" "unsure"
+                             nil)]}])
+
+(defn- length [{:keys [miles]}]
+  (when miles (format "%.2f mi" (double miles))))
+
+(defn- gap-row [{:keys [script_id street type] :as gap}]
+  [:li
+   [:button.gap {:data-gap script_id
+                 :hx-get (str "/gaps/" script_id)
+                 :hx-target "#panel"}
+    (dot gap)
+    [:span.street street]
+    [:span.length (or (length gap) (get-in info [type :one]))]]])
+
+(defn- filter-button [type label selected]
+  [:button {:data-filter (or type "")
+            :aria-pressed (str (= type selected))
+            :hx-get (if type (str "/gaps?type=" type) "/gaps")
+            :hx-target "#gaps"}
+   label " " [:span.count (count (gaps/of-type type))]])
+
+(defn gap-list
+  "Filter buttons and the matching gaps. htmx swaps this in when a filter is clicked."
+  [selected]
+  (list
+   [:div.filters
+    (filter-button nil "All" selected)
+    (for [[type {:keys [many]}] types]
+      (filter-button type many selected))]
+   [:ol (map gap-row (gaps/of-type selected))]))
+
+(defn panel [{:keys [street type status] :as gap}]
+  (list
+   [:button.close {:aria-label "Close"} "×"]
+   [:p.kind (dot gap) (get-in info [type :one])]
+   [:h2 street]
+   (when-let [miles (length gap)] [:p.miles miles])
+   [:p (get-in info [type :about])]
+   (when status
+     [:p.status (if (= status "needs checking")
+                  "We still need to check what's there today."
+                  (str "Today: " status))])))
+
+(defn fragment [content]
+  (str (h/html content)))
+
+(defn home []
+  (page/html5
+   {:lang "en"}
+   [:head
+    [:meta {:charset "utf-8"}]
+    [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
+    [:title "Minneapolis bike gaps"]
+    [:link {:rel "stylesheet" :href "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css"}]
+    [:link {:rel "stylesheet" :href "/assets/site.css"}]
+    [:script {:src "https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js" :defer true}]
+    [:script {:src "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" :defer true}]
+    [:script {:src "/assets/map.js" :defer true}]]
+   [:body
+    [:header
+     [:h1 (count @gaps/all) " gaps in Minneapolis’s bike network"]
+     [:p "Where protection drops away, routes don’t connect, or lanes just stop."]]
+    [:div.map-area
+     [:div#map]
+     [:section#panel {:aria-live "polite"}]]
+    [:main#gaps (gap-list nil)]]))
