@@ -1,5 +1,6 @@
 (ns bike-gaps.views
   (:require [bike-gaps.gaps :as gaps]
+            [clojure.string :as str]
             [hiccup.page :as page]
             [hiccup2.core :as h]))
 
@@ -25,13 +26,24 @@
 (defn- length [{:keys [miles]}]
   (when miles (format "%.2f mi" (double miles))))
 
+(def short-words
+  {"Street" "St" "Avenue" "Ave" "Boulevard" "Blvd" "Parkway" "Pkwy" "Road" "Rd"
+   "North" "N" "South" "S" "East" "E" "West" "W"
+   "Northeast" "NE" "Northwest" "NW" "Southeast" "SE" "Southwest" "SW"})
+
+(defn- where
+  "Cross streets, shortened to fit: \"Upton Ave S to Lake Harriet Bike Trail\"."
+  [{:keys [cross_streets]}]
+  (when cross_streets
+    (str/replace cross_streets #"\w+" #(get short-words % %))))
+
 (defn- gap-row [{:keys [script_id street type] :as gap}]
   [:li
    [:button.gap {:data-gap script_id
                  :hx-get (str "/gaps/" script_id)
                  :hx-target "#panel"}
     (dot gap)
-    [:span.street street]
+    [:span.street street [:small (where gap)]]
     [:span.length (or (length gap) (get-in info [type :one]))]]])
 
 (defn- filter-button [type label selected]
@@ -56,7 +68,7 @@
    [:button.close {:aria-label "Close"} "×"]
    [:p.kind (dot gap) (get-in info [type :one])]
    [:h2 street]
-   (when-let [miles (length gap)] [:p.miles miles])
+   [:p.where (str/join " · " (remove nil? [(where gap) (length gap)]))]
    [:p (get-in info [type :about])]
    (when status
      [:p.status (if (= status "needs checking")

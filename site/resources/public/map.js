@@ -14,6 +14,7 @@ const panel = document.getElementById("panel");
 const layers = ["protection_gap", "missing_link", "dead_end"];
 const loaded = fetch("/gaps.geojson").then((r) => r.json());
 let selected = null;
+let zoomNext = null;  // gap to zoom to once its panel is showing
 
 map.on("load", async () => {
   map.addSource("lanes", { type: "geojson", data: "/lanes.geojson" });
@@ -82,16 +83,21 @@ async function zoomTo(id) {
   const bounds = new maplibregl.LngLatBounds();
   const add = (c) => (typeof c[0] === "number" ? bounds.extend(c) : c.forEach(add));
   add(gap.geometry.coordinates);
-  // On phones the panel fills the top of the map, so keep the gap below it
+  // On phones the panel sits across the top of the map, so keep the gap below it
   const phone = map.getContainer().clientWidth < 600;
-  const padding = phone ? { top: 190, bottom: 60, left: 40, right: 40 } : 60;
+  const padding = phone ? { top: panel.offsetHeight + 30, bottom: 60, left: 40, right: 40 } : 60;
   map.fitBounds(bounds, { padding, maxZoom: 16 });
 }
+
+panel.addEventListener("htmx:afterSwap", () => {
+  if (zoomNext) zoomTo(zoomNext);
+  zoomNext = null;
+});
 
 document.addEventListener("click", (e) => {
   const row = e.target.closest("[data-gap]");
   const filter = e.target.closest("[data-filter]");
-  if (row) { pick(row.dataset.gap); zoomTo(row.dataset.gap); }
+  if (row) { pick(row.dataset.gap); zoomNext = row.dataset.gap; }
   if (filter) { show(filter.dataset.filter); pick(null); panel.replaceChildren(); }
   if (e.target.closest(".close")) { pick(null); panel.replaceChildren(); }
 });

@@ -8,7 +8,7 @@ import geopandas as gpd
 import networkx as nx
 import osmnx as ox
 import pandas as pd
-from shapely import shortest_line
+from shapely import Point, get_coordinates, shortest_line
 
 PLACE = "Minneapolis, Minnesota, USA"
 CITY = "minneapolis"  # goes in every script_id
@@ -234,6 +234,41 @@ def nearest_street(point):
     return road_names["name"].iloc[found[0]] if len(found) else None
 
 
+# Words that vary between names for the same street, such as "West 44th" and "East 44th"
+VARIES = {"North", "South", "East", "West", "Northeast", "Northwest", "Southeast", "Southwest",
+          "Regional", "Trail", "Bikeway"}
+
+
+def core(name):
+    words = frozenset(name.split())
+    return words - VARIES or words
+
+
+road_cores = road_names["name"].map(core)
+
+
+def cross_street(point, street):
+    """Closest street to this point with a different name, within 150 m."""
+    near = road_names.sindex.query(point.buffer(150), predicate="intersects")
+    mine = core(street)
+    other = [not (c <= mine or mine <= c) for c in road_cores.iloc[near]]
+    found = road_names.iloc[near[other]]
+    if found.empty:
+        return None
+    return found["name"].iloc[found.distance(point).argmin()].removesuffix(" Bikeway")
+
+
+def cross_streets(row):
+    """Where on its street a gap is: "Upton to Sheridan", or "near Upton"."""
+    corners = [Point(c) for c in get_coordinates(row.geometry.convex_hull)]
+    ends = max(((a, b) for a in corners for b in corners), key=lambda ab: ab[0].distance(ab[1]))
+    names = [cross_street(p, row.street) for p in ends]
+    names = list(dict.fromkeys(n for n in names if n))
+    if not names:
+        return None
+    return " to ".join(names) if len(names) == 2 else f"near {names[0]}"
+
+
 def script_id(row):
     """Same type, street and spot (to about 10 m) gives the same ID on every run."""
     spot = row.geometry.centroid
@@ -249,7 +284,9 @@ export = pd.concat([
     dead_ends.assign(
         type="dead_end", street=[street_name(g, lane_names) or nearest_street(g) for g in dead_ends.geometry]
     ),
-], ignore_index=True)[["type", "street", "miles", "status", "geometry"]].to_crs(4326)
+], ignore_index=True)[["type", "street", "miles", "status", "geometry"]]
+export.insert(2, "cross_streets", export.apply(cross_streets, axis=1))
+export = export.to_crs(4326)
 export.insert(0, "script_id", export.apply(script_id, axis=1))
 export.insert(1, "city", CITY)
 assert export["script_id"].is_unique
