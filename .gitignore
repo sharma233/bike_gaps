@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+.DS_Store
+
+# OSMnx downloads
+cache/
+
+# Written by bike_gaps.py
+*.html
+*.geojson
+
+# SQLite database (holds rider feedback)
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Broken older draft
+scratch.py

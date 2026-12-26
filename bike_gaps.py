@@ -1,0 +1,286 @@
+# Finds gaps in a city's bike network using OpenStreetMap data.
+# Setup: pip install osmnx folium mapclassify matplotlib scipy
+# View:  python -m http.server, then open http://localhost:8000/minneapolis_gaps.html
+
+from hashlib import sha1
+
+import geopandas as gpd
+import networkx as nx
+import osmnx as ox
+import pandas as pd
+from shapely import shortest_line
+
+PLACE = "Minneapolis, Minnesota, USA"
+CITY = "minneapolis"  # goes in every script_id
+OUTPUT = "minneapolis_gaps.html"
+EXPORT = "minneapolis_gaps.geojson"
+
+BUFFER = 20             # meters added around each lane, so nearby lanes join up
+EDGE = 1000             # meters to look past the city limits
+MIN_APART = 150         # meters between two separated connections on a painted street
+MIN_DEAD_END = 150      # meters a route must run before its end counts as a dead end
+MIN_DEAD_END_PATH = 250  # same, but for separated paths, which have more short stubs
+MIN_ISLAND_MILES = 0.1  # ignore islands shorter than this, end to end
+MAX_LINK_MILES = 0.6    # ignore missing links longer than this
+MAX_ROUTE_METERS = 5000  # give up on street routes longer than this
+METERS_PER_MILE = 1609.34
+
+# 1. Download anything tagged as bike infrastructure
+tags = {
+    "highway": "cycleway",
+    "bicycle": "designated",
+    "cycleway": True,
+    "cycleway:left": True,
+    "cycleway:right": True,
+    "cycleway:both": True,
+}
+city = ox.geocode_to_gdf(PLACE)
+area = city.to_crs(city.estimate_utm_crs()).buffer(EDGE).to_crs(4326).union_all()
+bikes = ox.features_from_polygon(area, tags)
+bikes = bikes[bikes.geom_type == "LineString"].copy()
+
+# 2. Sort into separated, painted or other
+SIDES = ["cycleway", "cycleway:left", "cycleway:right", "cycleway:both"]
+PATHS = ["path", "footway", "pedestrian", "track"]
+
+
+def classify(row):
+    sides = [row.get(s) for s in SIDES]
+    if row.get("highway") == "cycleway" or "track" in sides:
+        return "separated"
+    if row.get("highway") in PATHS and row.get("bicycle") == "designated":
+        return "separated"
+    if "lane" in sides:
+        return "painted"
+    return "other"
+
+
+bikes["kind"] = bikes.apply(classify, axis=1)
+lanes = bikes[bikes["kind"] != "other"]
+local = lanes.to_crs(lanes.estimate_utm_crs())  # meters, for measuring
+
+city_shape = city.to_crs(local.crs).union_all()
+
+inside = local.clip(city_shape)
+miles = inside.length.groupby(inside["kind"]).sum() / METERS_PER_MILE
+print("Miles by type")
+print(miles.round(1).to_string())
+
+# 3. Protection gaps: painted streets that meet separated paths in 2+ places
+painted = local[local["kind"] == "painted"]
+separated = local[(local["kind"] == "separated") & (local["cycleway"] != "crossing")]
+
+streets = painted.dissolve("name")[["geometry"]].buffer(BUFFER).explode()
+meets = streets.intersection(separated.buffer(BUFFER).union_all())
+touches = meets.count_geometries()
+apart = meets.minimum_bounding_radius() * 2
+
+gaps = streets[(touches >= 2) & (apart > MIN_APART)]
+gaps = gaps[gaps.intersects(city_shape)].to_frame("geometry").reset_index()
+gaps["miles"] = (gaps.minimum_bounding_radius() * 2 / METERS_PER_MILE).round(2)
+print(f"\n{len(gaps)} protection gaps")
+print(gaps.sort_values("miles", ascending=False)[["name", "miles"]].to_string(index=False))
+
+# 4. Islands: parts of the network that don't touch each other
+network = local.buffer(BUFFER).union_all()
+islands = gpd.GeoDataFrame(geometry=list(network.geoms), crs=local.crs)
+islands["miles"] = (islands.minimum_bounding_radius() * 2 - 2 * BUFFER) / METERS_PER_MILE
+keep = islands[islands["miles"] >= MIN_ISLAND_MILES].geometry
+
+# 5. Missing links: the shortest set of links that joins the islands
+G = nx.Graph()
+for i in keep.index:
+    for j, dist in keep.distance(keep[i]).items():
+        if i < j:
+            G.add_edge(i, j, weight=dist)
+
+pairs = list(nx.minimum_spanning_edges(G, data=False))
+links = gpd.GeoDataFrame(
+    geometry=[shortest_line(keep[i], keep[j]) for i, j in pairs], crs=local.crs
+)
+links["gap_miles"] = ((links.length + 2 * BUFFER) / METERS_PER_MILE).round(2)
+links = links[(links["gap_miles"] <= MAX_LINK_MILES) & links.intersects(city_shape)]
+
+# 6. Make each missing link follow real streets
+ox.settings.bidirectional_network_types = ["bike"]  # ignore one-way streets
+roads = ox.graph_from_polygon(
+    area,
+    network_type="bike",
+    custom_filter=(  # includes sidewalks and crosswalks
+        '["highway"]["area"!~"yes"]["access"!~"private"]["bicycle"!~"no"]'
+        '["highway"!~"motor|steps|corridor|elevator|construction|proposed|abandoned|platform|raceway"]'
+    ),
+)
+roads = ox.project_graph(roads, to_crs=local.crs)
+
+# Only start and end routes at points that are on a bike lane
+nodes = ox.graph_to_gdfs(roads, edges=False)[["geometry"]]
+touching = nodes.sjoin(local[["geometry"]], predicate="dwithin", distance=1).index.unique()
+nodes = nodes.loc[touching]
+
+
+def street_route(i, j):
+    """Shortest street route from anywhere on island i to anywhere on island j."""
+    starts = set(nodes.index[nodes.within(keep[i])])
+    ends = set(nodes.index[nodes.within(keep[j])])
+    if len(starts) > len(ends):
+        starts, ends = ends, starts
+    if not starts:
+        return None
+    dists, paths = nx.multi_source_dijkstra(roads, starts, cutoff=MAX_ROUTE_METERS, weight="length")
+    reached = ends & dists.keys()
+    if not reached:
+        return None
+    path = paths[min(reached, key=dists.get)]
+    return ox.routing.route_to_gdf(roads, path).union_all() if len(path) > 1 else None
+
+
+routes = {n: street_route(*pairs[n]) for n in links.index}
+links["routed"] = [routes[n] is not None for n in links.index]
+links["geometry"] = [routes[n] or links.geometry[n] for n in links.index]
+links["street_miles"] = (links.length / METERS_PER_MILE).round(2)
+links["detour"] = (links["street_miles"] / links["gap_miles"]).round(1)
+
+print(f"\n{len(links)} missing links")
+print(links[["gap_miles", "street_miles", "detour", "routed"]].to_string())
+
+spots = links.centroid.to_crs(4326)
+for n in links.index[(links["detour"] >= 3) | ~links["routed"]]:
+    print(f"Check {n}: https://www.openstreetmap.org/#map=18/{spots[n].y:.5f}/{spots[n].x:.5f}")
+
+# 7. Label each missing link with what OSM says about the street under it
+others = bikes[bikes["kind"] == "other"].to_crs(local.crs)
+
+
+def osm_says(line):
+    overlap = others.intersection(line.buffer(15)).length
+    found = others[overlap > 40].reindex(columns=SIDES).stack().dropna().unique()
+    return ", ".join(found) or "nothing"
+
+
+def status(says):
+    if says == "no":
+        return "no bike lane"
+    if set(says.split(", ")) <= {"no", "shared_lane"}:
+        return "shared lane only"
+    return "needs checking"
+
+
+links["osm_says"] = links.geometry.apply(osm_says)
+links["status"] = links["osm_says"].apply(status)
+print("\nMissing links by type")
+print(links["status"].value_counts().to_string())
+
+# 8. Dead ends: spots where a decent-length bike route just stops
+def one_way_out(point, radius):
+    """True if the route at this point leaves the circle in exactly one direction."""
+    circle = point.buffer(radius + 10)
+    near = local.geometry.iloc[local.sindex.query(circle)]
+    area = near.buffer(BUFFER).union_all().intersection(circle)
+    connected = [p for p in getattr(area, "geoms", [area]) if p.distance(point) < 1]
+    if not connected:
+        return False
+    exits = connected[0].difference(point.buffer(radius))
+    return not exits.is_empty and exits.geom_type == "Polygon"
+
+
+def lanes_nearby(point):
+    circle = point.buffer(60)
+    return local.geometry.iloc[local.sindex.query(circle)].intersection(circle).length.sum()
+
+
+big = islands[islands["miles"] >= 0.2].geometry
+ends = local.boundary.explode().drop_duplicates()
+ends = ends[ends.within(city_shape)]
+print("\nLane endpoints:", len(ends))
+ends = ends[ends.apply(one_way_out, radius=50)]
+print("Lane really stops:", len(ends))
+ends = ends.clip(big)
+print("On a route over 0.2 miles:", len(ends))
+ends = ends[~ends.within(gaps.union_all())]
+print("Not inside red:", len(ends))
+ends = ends[ends.apply(one_way_out, radius=MIN_DEAD_END)]
+is_path = local.loc[ends.index, "kind"] == "separated"
+ends = ends[~is_path | ends.apply(one_way_out, radius=MIN_DEAD_END_PATH)]
+print("Not a short stub:", len(ends))
+
+# Where several are close together, keep the one furthest out
+ends = ends.to_frame("geometry").reset_index(drop=True)
+ends["nearby"] = [float(lanes_nearby(p)) for p in ends.geometry]
+ends["nearby"] = ends["nearby"].astype(float)
+groups = gpd.GeoDataFrame(geometry=[ends.buffer(30).union_all()], crs=local.crs).explode(ignore_index=True)
+ends["group"] = ends.sjoin(groups)["index_right"]
+dead_ends = ends.loc[ends.groupby("group")["nearby"].idxmin(), ["geometry"]]
+print(f"\n{len(dead_ends)} dead ends")
+
+# 9. Export every gap, with an ID, for the website
+road_names = ox.graph_to_gdfs(roads, nodes=False)[["name", "geometry"]].explode("name").dropna()
+lane_names = local[["name", "geometry"]].dropna()
+
+
+def street_name(shape, named):
+    """Name of the street that runs along this shape the most, if any."""
+    area = shape.buffer(15)
+    near = named.iloc[named.sindex.query(area, predicate="intersects")]
+    if near.empty:
+        return None
+    return near.intersection(area).length.groupby(near["name"]).sum().idxmax()
+
+
+def nearest_street(point):
+    """Closest named street within 150 m, for paths that have no name."""
+    found = road_names.sindex.nearest(point, max_distance=150, return_all=False)[1]
+    return road_names["name"].iloc[found[0]] if len(found) else None
+
+
+def script_id(row):
+    """Same type, street and spot (to about 10 m) gives the same ID on every run."""
+    spot = row.geometry.centroid
+    key = f"{row.type}|{row.street}|{spot.x:.4f}|{spot.y:.4f}"
+    return f"{CITY}-{sha1(key.encode()).hexdigest()[:10]}"
+
+
+export = pd.concat([
+    gaps.rename(columns={"name": "street"}).assign(type="protection_gap"),
+    links.rename(columns={"street_miles": "miles"}).assign(
+        type="missing_link", street=[street_name(g, road_names) for g in links.geometry]
+    ),
+    dead_ends.assign(
+        type="dead_end", street=[street_name(g, lane_names) or nearest_street(g) for g in dead_ends.geometry]
+    ),
+], ignore_index=True)[["type", "street", "miles", "status", "geometry"]].to_crs(4326)
+export.insert(0, "script_id", export.apply(script_id, axis=1))
+export.insert(1, "city", CITY)
+assert export["script_id"].is_unique
+export.to_file(EXPORT, driver="GeoJSON")
+print(f"\nSaved {len(export)} gaps to {EXPORT}")
+
+# 10. Map
+#    green = separated, turquoise = shared with walkers, orange = painted, red = protection gap
+#    missing links: blue = no bike lane, purple = shared lane only, gray = needs checking
+#    black dot = dead end
+shared = (
+    (lanes["kind"] == "separated")
+    & (lanes["foot"] == "designated")
+    & (lanes["segregated"] != "yes")
+)
+lanes = lanes.assign(type=lanes["kind"].mask(shared, "shared path"))
+
+m = lanes[["type", "name", "foot", "segregated", "geometry"]].explore(
+    column="type",
+    categories=["separated", "shared path", "painted"],
+    cmap=["green", "darkturquoise", "orange"],
+)
+gaps.explore(m=m, color="red", style_kwds={"weight": 1})
+links.explore(
+    m=m,
+    column="status",
+    categories=["no bike lane", "shared lane only", "needs checking"],
+    cmap=["blue", "purple", "gray"],
+    legend=False,
+    style_kwds={"weight": 5},
+)
+if len(dead_ends):
+    dead_ends.explore(m=m, color="black", marker_kwds={"radius": 5})
+m.save(OUTPUT)
+print(f"\nSaved {OUTPUT}")
