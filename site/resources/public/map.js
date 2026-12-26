@@ -1,5 +1,7 @@
 // The map. htmx handles the list and the panel; this keeps the map in step with them.
 const RED = "#d92d20", BLUE = "#2563eb", PURPLE = "#8b2fc9", GRAY = "#6b7280", BLACK = "#111827";
+// Existing lanes, muted so the gaps stand out. Keep in step with .line in site.css
+const LANES = ["match", ["get", "type"], "separated", "#6fae87", "shared path", "#6db9bd", "#dfb56c"];
 
 const map = new maplibregl.Map({
   container: "map",
@@ -14,6 +16,12 @@ const loaded = fetch("/gaps.geojson").then((r) => r.json());
 let selected = null;
 
 map.on("load", async () => {
+  map.addSource("lanes", { type: "geojson", data: "/lanes.geojson" });
+  map.addLayer({
+    id: "lanes", type: "line", source: "lanes",
+    paint: { "line-color": LANES, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 16, 3.5] },
+  });
+
   map.addSource("gaps", { type: "geojson", data: await loaded, promoteId: "script_id" });
   const only = (type) => ["==", ["get", "type"], type];
   const picked = (yes, no) => ["case", ["boolean", ["feature-state", "picked"], false], yes, no];

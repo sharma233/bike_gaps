@@ -3,6 +3,7 @@
   (:require [clojure.data.json :as json]))
 
 (def file "../minneapolis_gaps.geojson")
+(def lanes-file "../minneapolis_lanes.geojson")
 
 (defn- longest-first [gaps]
   (sort-by (juxt #(- (or (:miles %) 0)) :street) gaps))

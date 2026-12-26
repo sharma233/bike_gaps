@@ -19,10 +19,11 @@
     (html (views/fragment (views/panel found)))
     {:status 404 :headers {"Content-Type" "text/plain"} :body "No such gap"}))
 
-(defn- geojson [_]
-  {:status 200
-   :headers {"Content-Type" "application/geo+json"}
-   :body (java.io.File. gaps/file)})
+(defn- geojson [file]
+  (fn [_]
+    {:status 200
+     :headers {"Content-Type" "application/geo+json"}
+     :body (java.io.File. file)}))
 
 (def app
   (ring/ring-handler
@@ -30,7 +31,8 @@
     [["/" {:get home}]
      ["/gaps" {:get gap-list}]
      ["/gaps/:id" {:get gap}]
-     ["/gaps.geojson" {:get geojson}]
+     ["/gaps.geojson" {:get (geojson gaps/file)}]
+     ["/lanes.geojson" {:get (geojson gaps/lanes-file)}]
      ["/assets/*" (ring/create-resource-handler)]])
    (ring/create-default-handler)
    {:middleware [wrap-params]}))

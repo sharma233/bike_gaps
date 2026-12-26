@@ -14,6 +14,7 @@ PLACE = "Minneapolis, Minnesota, USA"
 CITY = "minneapolis"  # goes in every script_id
 OUTPUT = "minneapolis_gaps.html"
 EXPORT = "minneapolis_gaps.geojson"
+LANES = "minneapolis_lanes.geojson"
 
 BUFFER = 20             # meters added around each lane, so nearby lanes join up
 EDGE = 1000             # meters to look past the city limits
@@ -265,6 +266,10 @@ shared = (
     & (lanes["segregated"] != "yes")
 )
 lanes = lanes.assign(type=lanes["kind"].mask(shared, "shared path"))
+
+# Also save the lanes for the website, with fewer points to keep the file small
+slim = lanes[["type"]].set_geometry(local.simplify(2)).to_crs(4326)
+slim.to_file(LANES, driver="GeoJSON", COORDINATE_PRECISION=5)
 
 m = lanes[["type", "name", "foot", "segregated", "geometry"]].explore(
     column="type",

@@ -81,7 +81,11 @@
    [:body
     [:header
      [:h1 (count @gaps/all) " gaps in Minneapolis’s bike network"]
-     [:p "Where protection drops away, routes don’t connect, or lanes just stop."]]
+     [:p "Where protection drops away, routes don’t connect, or lanes just stop."]
+     [:p.key "Lanes today:"
+      [:span [:span.line.separated] "separated"]
+      [:span [:span.line.shared-path] "shared path"]
+      [:span [:span.line.painted] "painted"]]]
     [:div.map-area
      [:div#map]
      [:section#panel {:aria-live "polite"}]]

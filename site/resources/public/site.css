@@ -7,6 +7,11 @@ button:focus-visible { outline: 3px solid #2563eb; outline-offset: -3px; }
 header { padding: 16px; }
 h1 { margin: 0; font-size: 1.35rem; line-height: 1.2; text-wrap: balance; }
 header p { margin: 6px 0 0; color: var(--soft); }
+.key { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: .85rem; }
+.line { display: inline-block; width: 18px; height: 4px; margin: 0 4px 3px 0; border-radius: 2px; }
+.separated { background: #6fae87; }
+.shared-path { background: #6db9bd; }
+.painted { background: #dfb56c; }
 
 .map-area { position: sticky; top: 0; z-index: 1; height: 45vh; }
 #map { height: 100%; }
