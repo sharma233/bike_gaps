@@ -39,10 +39,10 @@
   (when cross_streets
     (str/replace cross_streets #"\w+" #(get short-words % %))))
 
-(defn- gap-row [{:keys [script_id street] :as gap}]
+(defn- gap-row [{:keys [id street] :as gap}]
   [:li
-   [:button.gap {:data-gap script_id
-                 :hx-get (str "/gaps/" script_id)
+   [:button.gap {:data-gap id
+                 :hx-get (str "/gaps/" id)
                  :hx-target "#panel"}
     (dot gap)
     [:span.street street [:small (where gap)]]
@@ -53,7 +53,7 @@
             :aria-pressed (str (= type selected))
             :hx-get (if type (str "/gaps?type=" type) "/gaps")
             :hx-target "#gaps"}
-   label " " [:span.count (count (gaps/of-type type))]])
+   label " " [:span.count (if type (gaps/total type) (gaps/total))]])
 
 (def group-size 10)
 
@@ -65,7 +65,7 @@
 (defn- group
   "Heading and first few gaps of one type. Clicking \"Show all\" swaps that row for the rest."
   [[type {:keys [many intro]}]]
-  (let [total (count (gaps/of-type type))]
+  (let [total (gaps/total type)]
     [:section
      [:h2 many]
      [:p intro]
@@ -122,7 +122,7 @@
       [:script {:src "/assets/map.js" :defer true}]]
      [:body
       [:header
-       [:h1 (count @gaps/all) " gaps in Minneapolis’s bike network"]
+       [:h1 (gaps/total) " gaps in Minneapolis’s bike network"]
        [:p "Where protection drops away, routes don’t connect, or lanes just stop."]
        [:p.key "Lanes today:"
         [:span [:span.line.separated] "separated"]

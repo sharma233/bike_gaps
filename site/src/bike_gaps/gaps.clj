@@ -1,28 +1,48 @@
 (ns bike-gaps.gaps
-  "Loads the gaps that bike_gaps.py exports. SQLite will replace this later."
-  (:require [clojure.data.json :as json]))
+  "Reads gaps from the database."
+  (:require [bike-gaps.db :as db]
+            [clojure.data.json :as json]
+            [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]))
 
-(def file "../minneapolis_gaps.geojson")
 (def lanes-file "../minneapolis_lanes.geojson")
 
-(defn- longest-first [gaps]
-  (sort-by (juxt #(- (or (:miles %) 0)) :street) gaps))
+(def ^:private database (delay (db/connect db/file)))
 
-(def all
-  (delay (->> (json/read-str (slurp file) :key-fn keyword)
-              :features
-              (map :properties)
-              longest-first)))
+(defn- query
+  "Runs some SQL and returns a list of maps, such as {:street \"Oak Street\"}."
+  [sql & values]
+  (jdbc/execute! @database (into [sql] values) {:builder-fn rs/as-unqualified-maps}))
 
-(defn of-type
-  "Gaps of one type, or every gap if type is nil."
-  [type]
-  (if type (filter #(= type (:type %)) @all) @all))
-
-(defn by-id [id]
-  (first (filter #(= id (:script_id %)) @all)))
+(defn total
+  "How many gaps there are, in all or of one type."
+  ([] (:n (first (query "select count(*) as n from gaps where active = 1"))))
+  ([type] (:n (first (query "select count(*) as n from gaps where active = 1 and type = ?" type)))))
 
 (defn top
-  "Returns n gaps of type"
+  "The first n gaps of one type, longest first. Dead ends have no length, so they go by street name."
   [n type]
-  (take n (of-type type)))
+  (query "select id, type, status, street, cross_streets, miles
+          from gaps
+          where active = 1 and type = ?
+          order by miles desc, street, id
+          limit ?"
+         type n))
+
+(defn of-type
+  "Every gap of one type, in the same order as top."
+  [type]
+  (top -1 type))  ; to SQLite, a limit of -1 means no limit
+
+(defn by-id [id]
+  (first (query "select * from gaps where id = ?" id)))
+
+(defn geojson
+  "Every gap as GeoJSON text, for the map."
+  []
+  (json/write-str
+   {:type "FeatureCollection"
+    :features (for [{:keys [id type status shape]} (query "select id, type, status, shape from gaps where active = 1")]
+                {:type "Feature"
+                 :properties {:id id :type type :status status}
+                 :geometry (json/read-str shape)})}))

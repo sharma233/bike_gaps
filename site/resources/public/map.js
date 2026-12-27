@@ -23,7 +23,7 @@ map.on("load", async () => {
     paint: { "line-color": LANES, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 16, 3.5] },
   });
 
-  map.addSource("gaps", { type: "geojson", data: await loaded, promoteId: "script_id" });
+  map.addSource("gaps", { type: "geojson", data: await loaded, promoteId: "id" });
   const only = (type) => ["==", ["get", "type"], type];
   const picked = (yes, no) => ["case", ["boolean", ["feature-state", "picked"], false], yes, no];
 
@@ -58,8 +58,8 @@ map.on("load", async () => {
   map.on("click", (e) => {
     const [hit] = map.queryRenderedFeatures(e.point, { layers: [...layers].reverse() });
     if (!hit) return;
-    htmx.ajax("GET", `/gaps/${hit.properties.script_id}`, "#panel");
-    pick(hit.properties.script_id);
+    htmx.ajax("GET", `/gaps/${hit.properties.id}`, "#panel");
+    pick(hit.properties.id);
   });
   show(document.querySelector("[data-filter][aria-pressed=true]").dataset.filter);
 });
@@ -79,7 +79,7 @@ function pick(id) {
 }
 
 async function zoomTo(id) {
-  const gap = (await loaded).features.find((f) => f.properties.script_id === id);
+  const gap = (await loaded).features.find((f) => f.properties.id === id);
   const bounds = new maplibregl.LngLatBounds();
   const add = (c) => (typeof c[0] === "number" ? bounds.extend(c) : c.forEach(add));
   add(gap.geometry.coordinates);
@@ -97,7 +97,7 @@ panel.addEventListener("htmx:afterSwap", () => {
 document.addEventListener("click", (e) => {
   const row = e.target.closest("[data-gap]");
   const filter = e.target.closest("[data-filter]");
-  if (row) { pick(row.dataset.gap); zoomNext = row.dataset.gap; }
+  if (row) { zoomNext = Number(row.dataset.gap); pick(zoomNext); }
   if (filter) { show(filter.dataset.filter); pick(null); panel.replaceChildren(); }
   if (e.target.closest(".close")) { pick(null); panel.replaceChildren(); }
 });

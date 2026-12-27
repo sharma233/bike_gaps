@@ -15,7 +15,7 @@
     (html (views/fragment (views/gap-list (when (views/info type) type))))))
 
 (defn- gap [{{:keys [id]} :path-params}]
-  (if-let [found (gaps/by-id id)]
+  (if-let [found (some-> (parse-long id) gaps/by-id)]
     (html (views/fragment (views/panel found)))
     {:status 404 :headers {"Content-Type" "text/plain"} :body "No such gap"}))
 
@@ -24,11 +24,12 @@
     (html (views/fragment (views/more-gaps type)))
     {:status 404 :headers {"Content-Type" "text/plain"} :body "No such type"}))
 
-(defn- geojson [file]
-  (fn [_]
-    {:status 200
-     :headers {"Content-Type" "application/geo+json"}
-     :body (java.io.File. file)}))
+(defn- geojson [body]
+  {:status 200 :headers {"Content-Type" "application/geo+json"} :body body})
+
+(defn- gap-shapes [_] (geojson (gaps/geojson)))
+
+(defn- lanes [_] (geojson (java.io.File. gaps/lanes-file)))
 
 (def app
   (ring/ring-handler
@@ -37,12 +38,12 @@
      ["/gaps" {:get gap-list}]
      ["/gaps/:id" {:get gap}]
      ["/more/:type" {:get more}]
-     ["/gaps.geojson" {:get (geojson gaps/file)}]
-     ["/lanes.geojson" {:get (geojson gaps/lanes-file)}]
+     ["/gaps.geojson" {:get gap-shapes}]
+     ["/lanes.geojson" {:get lanes}]
      ["/assets/*" (ring/create-resource-handler)]])
    (ring/create-default-handler)
    {:middleware [wrap-params]}))
 
 (defn -main []
-  (println "http://localhost:3000 with" (count @gaps/all) "gaps")
+  (println "http://localhost:3000 with" (gaps/total) "gaps")
   (jetty/run-jetty app {:host "127.0.0.1" :port 3000}))

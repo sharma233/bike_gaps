@@ -2,11 +2,12 @@
   "Loads the gaps that bike_gaps.py exports into the database.
   First load only: matching gaps from a later run isn't built yet."
   (:require [bike-gaps.db :as db]
-            [bike-gaps.gaps :as gaps]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
             [next.jdbc :as jdbc]
             [next.jdbc.sql :as sql]))
+
+(def file "../minneapolis_gaps.geojson")
 
 (def city {:name "Minneapolis" :slug "minneapolis"})
 
@@ -42,7 +43,7 @@
   (let [db (db/connect db/file)]
     (db/create-tables! db)
     (try
-      (println "Loaded" (first-load! db gaps/file) "gaps into" db/file)
+      (println "Loaded" (first-load! db file) "gaps into" db/file)
       (catch clojure.lang.ExceptionInfo e
         (println (ex-message e))
         (System/exit 1)))))
