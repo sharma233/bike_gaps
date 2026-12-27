@@ -36,8 +36,9 @@ clojure -M:import save
 clojure -M:run
 ```
 
-Run the site's tests with `clojure -M:test`. To run it on a server with Docker, see [DEPLOY.md](DEPLOY.md).
-The rules for finding gaps, and the reasons behind them, are in [CLAUDE.md](CLAUDE.md).
+Run the site's tests with `clojure -M:test`. `compose.yaml` runs it on a server with Docker, using the settings in `.env.example`.
+
+The rules for finding gaps, and the reasons behind them, are in [docs/how-it-works.md](docs/how-it-works.md).
 
 ## License
 The code is under the [MIT license](LICENSE). htmx and MapLibre, in `site/resources/public/vendor`, have their own licenses there.

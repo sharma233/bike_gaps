@@ -1,0 +1,52 @@
+# How the gaps are found
+
+`bike_gaps.py` uses OpenStreetMap data through OSMnx, looking 1 km past the city limits. It only reports gaps that touch the city.
+
+## Kinds of lane
+- **Separated:** trails and protected lanes, grouped together. The U of M Transitway counts too.
+- **Shared path:** a separated path shared with people walking (`foot=designated`, and `segregated` isn't `yes`).
+  It has its own color on the map, but counts as separated when finding gaps.
+- **Painted:** `lane` tags.
+- Everything else doesn't count as a bike lane.
+
+## Kinds of gap
+**Protection gap:** a painted street that meets separated paths in at least two places, over 150 m apart. Long ones stay whole.
+
+**Missing link:** a route along real streets, up to 0.6 miles, that joins two separate parts of the network.
+Parts under 0.1 miles end to end are ignored. On the map, blue has no bike lane, purple has a shared lane only, and gray needs checking.
+
+**Dead end:** a route over 0.2 miles whose end is more than 150 m past its last crossing, and isn't inside a protection gap.
+Separated paths have more short stubs, so they also have to pass at 250 m. Using 250 m for painted lanes removes real dead ends.
+
+## Places used to check the rules
+| Place | Expected |
+|---|---|
+| Washington Ave SE, bridge path to Oak St | Protection gap |
+| 25th Ave SE, by the transitway | Short missing link along the street, not through the rail yard |
+| W 46th St and Osseo Rd | Dead ends on painted lanes |
+| Grand Ave S, Lake to 31st | Shared path, no dead ends |
+| Midtown Greenway | Separated |
+| Cedar Ave S, 40th to 42nd | Not a missing link |
+| 42nd Ave N, Upton to Sheridan | Two dead ends facing each other. It isn't a missing link, because both ends already connect another way |
+
+# Keeping gaps the same between runs
+The map data changes, so each new run has to be matched to the gaps already in the database. That way links and riders' answers stay with
+the right gap. It tries the same ID first, then the same type and street in an overlapping place. Then:
+
+- **Split:** the longest piece keeps the answers.
+- **Merged:** the longest old gap is kept, and the others go inactive.
+- **Gone:** it's marked inactive, never deleted, and gets its answers back if it returns.
+- **Changed type:** it counts as a new gap, and a person checks if the old answers still matter.
+- **Street name changed:** it's kept, and a person checks it.
+
+To test this, the script was rerun with slightly different settings, and with 2% of bike lanes removed. At least 97% of gaps matched cleanly.
+
+# Riders' answers
+- Each question is worded so that "yes" always means the gap is real.
+- There are no accounts. A random cookie allows one answer per gap, and it's stored scrambled, so answers to different gaps can't be linked to one person.
+- Counts and other people's comments only show after answering, so they don't sway anyone.
+- Answers never remove a gap by themselves. A person decides.
+
+# Open questions
+- Do these rules work in other cities?
+- Will riders leave enough feedback?

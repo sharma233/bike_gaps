@@ -1,4 +1,4 @@
-# Runs the site at home, reached only through a Cloudflare Tunnel. See DEPLOY.md.
+# Runs the site on a server, reached only through a Cloudflare Tunnel.
 services:
   site:
     build: ./site
@@ -45,5 +45,5 @@ services:
 
 networks:
   inside:
-    internal: true  # the site can't reach the internet or your home network
+    internal: true  # the site can't reach the internet or the server's network
   outside:
