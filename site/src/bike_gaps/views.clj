@@ -1,7 +1,6 @@
 (ns bike-gaps.views
   (:require [bike-gaps.gaps :as gaps]
             [clojure.string :as str]
-            [hiccup.page :as page]
             [hiccup2.core :as h]))
 
 (def types
@@ -79,26 +78,29 @@
   (str (h/html content)))
 
 (defn home []
-  (page/html5
-   {:lang "en"}
-   [:head
-    [:meta {:charset "utf-8"}]
-    [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
-    [:title "Minneapolis bike gaps"]
-    [:link {:rel "stylesheet" :href "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css"}]
-    [:link {:rel "stylesheet" :href "/assets/site.css"}]
-    [:script {:src "https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js" :defer true}]
-    [:script {:src "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" :defer true}]
-    [:script {:src "/assets/map.js" :defer true}]]
-   [:body
-    [:header
-     [:h1 (count @gaps/all) " gaps in Minneapolis’s bike network"]
-     [:p "Where protection drops away, routes don’t connect, or lanes just stop."]
-     [:p.key "Lanes today:"
-      [:span [:span.line.separated] "separated"]
-      [:span [:span.line.shared-path] "shared path"]
-      [:span [:span.line.painted] "painted"]]]
-    [:div.map-area
-     [:div#map]
-     [:section#panel {:aria-live "polite"}]]
-    [:main#gaps (gap-list nil)]]))
+  (str
+   (h/html
+    {:mode :html}
+    (h/raw "<!DOCTYPE html>")
+    [:html {:lang "en"}
+     [:head
+      [:meta {:charset "utf-8"}]
+      [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
+      [:title "Minneapolis bike gaps"]
+      [:link {:rel "stylesheet" :href "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css"}]
+      [:link {:rel "stylesheet" :href "/assets/site.css"}]
+      [:script {:src "https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js" :defer true}]
+      [:script {:src "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" :defer true}]
+      [:script {:src "/assets/map.js" :defer true}]]
+     [:body
+      [:header
+       [:h1 (count @gaps/all) " gaps in Minneapolis’s bike network"]
+       [:p "Where protection drops away, routes don’t connect, or lanes just stop."]
+       [:p.key "Lanes today:"
+        [:span [:span.line.separated] "separated"]
+        [:span [:span.line.shared-path] "shared path"]
+        [:span [:span.line.painted] "painted"]]]
+      [:div.map-area
+       [:div#map]
+       [:section#panel {:aria-live "polite"}]]
+      [:main#gaps (gap-list nil)]]])))
