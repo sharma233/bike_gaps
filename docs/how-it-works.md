@@ -10,7 +10,9 @@
 - Everything else doesn't count as a bike lane.
 
 ## Kinds of gap
-**Protection gap:** a painted street that meets separated paths in at least two places, over 150 m apart. Long ones stay whole.
+**Protection gap:** a painted street that meets separated paths in at least two places, over 150 m apart. Long ones aren't split up.
+It ends at the last path it meets that's at least 250 m long, not where the paint runs out. If it doesn't meet enough paths that long,
+shorter ones count too. Beyond that, the painted lane can still have a dead end.
 
 **Missing link:** a route along real streets, up to 0.6 miles, that joins two separate parts of the network.
 Parts under 0.1 miles end to end are ignored. On the map, blue has no bike lane, purple has a shared lane only, and gray needs checking.
@@ -50,6 +52,8 @@ It's a simple version of Level of Traffic Stress, which bike planners use:
 | Cedar Ave S, 40th to 42nd | Not a missing link |
 | 42nd Ave N, Upton to Sheridan | A short break. It isn't a missing link, because both ends already connect another way |
 | E 46th St over I-35W | A short break |
+| Glenwood Ave | A protection gap that stops at Theodore Wirth Park's paths, not at the tiny path further west |
+| Riverside Ave | A short protection gap near 20th Ave S. The rest only leads to another painted lane |
 | South 4th St, near 21st Ave S | Two dead ends, not a short break: they're side by side, not facing |
 
 # Keeping gaps the same between runs

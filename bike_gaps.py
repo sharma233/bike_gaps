@@ -5,12 +5,13 @@
 import re
 from hashlib import sha1
 from itertools import combinations
+from math import dist
 
 import geopandas as gpd
 import networkx as nx
 import osmnx as ox
 import pandas as pd
-from shapely import LineString, Point, get_coordinates, shortest_line
+from shapely import LineString, Point, Polygon, get_coordinates, shortest_line
 
 PLACE = "Minneapolis, Minnesota, USA"
 CITY = "minneapolis"  # goes in every script_id
@@ -21,6 +22,7 @@ LANES = "minneapolis_lanes.geojson"
 BUFFER = 20             # meters added around each lane, so nearby lanes join up
 EDGE = 1000             # meters to look past the city limits
 MIN_APART = 150         # meters between two separated connections on a painted street
+MIN_END_PATH = 250      # meters long a separated path must be for a protection gap to end at it
 MIN_DEAD_END = 150      # meters a route must run before its end counts as a dead end
 MIN_DEAD_END_PATH = 250  # same, but for separated paths, which have more short stubs
 MAX_BREAK = 210         # meters between two dead ends that are really one short break
@@ -80,6 +82,44 @@ touches = meets.count_geometries()
 apart = meets.minimum_bounding_radius() * 2
 
 gaps = streets[(touches >= 2) & (apart > MIN_APART)]
+
+
+# End each gap at the last path it meets, not where the paint runs out
+whole = local[local["kind"] == "separated"].buffer(BUFFER).union_all()  # with road crossings, which join paths up
+paths = gpd.GeoDataFrame(geometry=[whole], crs=local.crs).explode(ignore_index=True)
+paths["meters"] = paths.minimum_bounding_radius() * 2 - 2 * BUFFER
+separated_area = separated.buffer(BUFFER).union_all()
+
+
+def spread(points):
+    """Distance between the two points furthest apart, more or less."""
+    return gpd.GeoSeries([points]).minimum_bounding_radius()[0] * 2
+
+
+def trim(street):
+    near = paths[paths.intersects(street)]
+    meeting = separated_area.intersection(street)
+    met = near[near["meters"] >= MIN_END_PATH].union_all().intersection(meeting)
+    if met.is_empty or spread(met) <= MIN_APART:  # it doesn't meet enough long paths, so use them all
+        met = meeting
+
+    # Measure along the street's longest direction, then cut straight across it at both ends
+    a, b, c = list(street.minimum_rotated_rectangle.exterior.coords)[:3]
+    if dist(a, b) < dist(b, c):
+        a, b = b, c
+    x, y = (b[0] - a[0]) / dist(a, b), (b[1] - a[1]) / dist(a, b)
+    along = [(px - a[0]) * x + (py - a[1]) * y for px, py in get_coordinates(met)]
+
+    def corner(meters, side):
+        return a[0] + x * meters - y * side, a[1] + y * meters + x * side
+
+    first, last, wide = min(along), max(along), 50_000
+    return street.intersection(Polygon([
+        corner(first, -wide), corner(last, -wide), corner(last, wide), corner(first, wide)
+    ]))
+
+
+gaps = gaps.map(trim).set_crs(local.crs)
 gaps = gaps[gaps.intersects(city_shape)].to_frame("geometry").reset_index()
 gaps["miles"] = (gaps.minimum_bounding_radius() * 2 / METERS_PER_MILE).round(2)
 print(f"\n{len(gaps)} protection gaps")
