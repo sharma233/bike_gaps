@@ -1,6 +1,7 @@
 (ns bike-gaps.decisions-test
   (:require [bike-gaps.db :as db]
             [bike-gaps.decisions :as decisions]
+            [bike-gaps.feedback :as feedback]
             [bike-gaps.gaps :as gaps]
             [bike-gaps.login :as login]
             [bike-gaps.server :as server]
@@ -61,6 +62,29 @@
       (is (= ["Elm" "Oak"] (shown)))
       (post "/logout" me "")
       (is (= 403 (:status (post "/gap/1/hide" me "reason=x"))) "the old cookie stops working"))))
+
+(deftest comments-through-the-server
+  (with-redefs [login/password "right"]
+    (is (= 404 (:status (post "/gap/1/comment" nil "comment=hi"))) "has to answer first")
+    (let [rider (cookie (post "/gap/1/answer/yes" nil ""))
+          me (cookie (post "/login" nil "password=right"))
+          waiting #(feedback/comments "waiting")]
+      (is (= 403 (:status (post "/gap/1/comment" rider "comment=hi" {"hx-request" nil}))))
+      (is (= 400 (:status (post "/gap/1/comment" rider (str "comment=" (apply str (repeat 501 "a")))))))
+      (is (empty? (waiting)))
+      (is (not (str/includes? (:body (post "/gap/1/comment" rider "comment=a%0D%0A%3Cscript%3Ebad")) "<script>")))
+      (let [[{:keys [id comment commented_at]}] (waiting)
+            approve (str "/comments/" id "/approved")
+            version (str "version=" commented_at)]
+        (is (= "a\n<script>bad" comment))
+        (is (= 403 (:status (post approve rider version))) "riders can't approve")
+        (is (= 404 (:status (post (str "/comments/" id "/nonsense") me version))))
+        (is (= 1 (count (waiting))))
+        (let [{:keys [status body]} (post approve me version)]
+          (is (= 200 status))
+          (is (not (str/includes? body "<script>"))))
+        (is (empty? (waiting)))))
+    (is (= 303 (:status (server/app {:request-method :get :uri "/comments" :headers {}}))))))
 
 (deftest no-password-means-no-login
   (doseq [unset [nil ""]]

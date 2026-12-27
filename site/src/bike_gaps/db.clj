@@ -42,6 +42,9 @@
       visitor       text not null,         -- scrambled, and different for every gap
       answer        text not null check (answer in ('yes', 'no', 'construction', 'unsure')),
       reason        text,                  -- the follow-up, for yes and no
+      comment       text,
+      comment_status text check (comment_status in ('waiting', 'approved', 'rejected')),
+      commented_at  text,                  -- changes with every edit, so I only approve what I read
       street        text,                  -- street and location when they answered
       location      text not null,
       data_version  text not null,         -- which export they were looking at

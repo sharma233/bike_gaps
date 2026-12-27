@@ -1,6 +1,7 @@
 (ns bike-gaps.views
   (:require [bike-gaps.feedback :as feedback]
             [bike-gaps.gaps :as gaps]
+            [clojure.data.json :as json]
             [clojure.string :as str]
             [hiccup2.core :as h]))
 
@@ -104,10 +105,28 @@
             :hx-swap "outerHTML"}
    label])
 
+(def comment-notes
+  "What we tell people about their own comment."
+  {nil "We check comments before showing them."
+   "waiting" "Got it! Your comment will show here once we’ve checked it."
+   "approved" "Your comment is showing. If you edit it, we’ll check it again."
+   "rejected" "We’re not showing this comment. You can edit it and send it again."})
+
+(defn- comment-form
+  "hx-preserve keeps what someone is typing if they tap an answer before sending it."
+  [id {:keys [comment comment_status]}]
+  [:form.comment {:hx-post (str "/gap/" id "/comment") :hx-target "#feedback" :hx-swap "outerHTML"}
+   [:label.question {:for (str "comment-" id)} "Anything to add? (optional)"]
+   [:textarea {:id (str "comment-" id) :name "comment" :rows 3
+               :maxlength feedback/longest-comment :hx-preserve "true"}
+    comment]
+   [:p (comment-notes comment_status)]
+   [:button "Send comment"]])
+
 (defn question
-  "Asks if a gap is real, then why. Counts only show once you've answered, so they don't sway you."
+  "Asks if a gap is real, then why. Counts and comments only show once you've answered, so they don't sway you."
   [{:keys [id type feedback]}]
-  (let [{:keys [mine counts]} feedback
+  (let [{:keys [mine counts comments]} feedback
         {:keys [ask reasons]} (feedback/info (:answer mine))]
     [:div#feedback
      [:p.question (get-in info [type :question])]
@@ -120,7 +139,12 @@
              [:div.reasons
               (for [[reason label] reasons]
                 (choice (str "/gap/" id "/reason/") reason (:reason mine) label))]))
-     (when mine [:p.thanks "Thanks! You can tap again to change your answer."])]))
+     (when mine
+       (list [:p.thanks "Thanks! You can tap again to change your answer."]
+             (comment-form id mine)
+             (when (seq comments)
+               (list [:p.question "What others said"]
+                     (for [text comments] [:blockquote text])))))]))
 
 (defn- hide-form
   "Only for me, once I'm logged in."
@@ -264,6 +288,7 @@
            [:form {:method "post" :action "/logout"}
             [:h1 "You’re logged in"]
             [:p "Open any gap to hide it. " [:a {:href "/"} "See all the gaps"]]
+            [:p [:a {:href "/comments"} "Check comments"] " (" (count (feedback/comments "waiting")) " waiting)"]
             [:button "Log out"]]
            [:form {:method "post" :action "/login"}
             [:h1 "Log in"]
@@ -272,3 +297,37 @@
              [:input {:name "password" :type "password" :required true :autofocus true
                       :autocomplete "current-password"}]]
             [:button "Log in"]])]))
+
+(defn- moderate-button [{:keys [id commented_at]} status label]
+  [:button {:hx-post (str "/comments/" id "/" status)
+            :hx-vals (json/write-str {:version commented_at})
+            :hx-target "#comments"
+            :hx-swap "outerHTML"}
+   label])
+
+(defn- comment-row [{:keys [gap_id street type answer reason comment] :as row} buttons]
+  (let [{:keys [label reasons]} (feedback/info answer)]
+    [:li
+     [:a {:href (str "/gap/" gap_id)} street] " · " (get-in info [type :one])
+     [:blockquote comment]
+     [:p "They answered: " (str/join ", " (remove nil? [label (get (into {} reasons) reason)]))]
+     (for [[status label] buttons]
+       (moderate-button row status label))]))
+
+(defn comment-lists
+  "Comments waiting for me, then the ones showing on the site."
+  []
+  (let [waiting (feedback/comments "waiting")
+        approved (feedback/comments "approved")]
+    [:div#comments
+     [:h2 "Waiting (" (count waiting) ")"]
+     [:ol (for [row waiting] (comment-row row [["approved" "Approve"] ["rejected" "Reject"]]))]
+     [:h2 "Showing (" (count approved) ")"]
+     [:ol (for [row approved] (comment-row row [["rejected" "Take down"]]))]]))
+
+(defn comments-page []
+  (page "Comments | Minneapolis bike gaps" tagline
+        [:div.moderate
+         [:h1 "Comments"]
+         [:p [:a {:href "/"} "See all the gaps"]]
+         (comment-lists)]))

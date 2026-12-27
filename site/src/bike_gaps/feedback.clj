@@ -1,7 +1,8 @@
 (ns bike-gaps.feedback
   "Riders' answers about a gap: is it really there?"
   (:require [bike-gaps.db :as db]
-            [bike-gaps.gaps :as gaps]))
+            [bike-gaps.gaps :as gaps]
+            [clojure.string :as str]))
 
 (def answers
   "The answers a rider can give, in the order the buttons show them. Some lead to a second question."
@@ -53,11 +54,50 @@
   (db/query "update responses set reason = ? where gap_id = ? and visitor = ?"
             reason gap-id (anonymous visitor gap-id)))
 
+;; Comments
+
+(def longest-comment 500)
+
+(defn tidy
+  "Trims a comment. Browsers send line breaks as two characters, so this makes them one."
+  [text]
+  (str/trim (str/replace (str text) "\r\n" "\n")))
+
+(defn comment!
+  "Saves a visitor's comment, to wait until I've checked it. An edited one waits again, and an empty one is removed."
+  [gap-id visitor text]
+  (let [text (not-empty text)]
+    (db/query "update responses set comment = ?, comment_status = ?, commented_at = ?
+               where gap_id = ? and visitor = ? and comment is not ?"
+              text (when text "waiting") (when text (str (java.time.Instant/now)))
+              gap-id (anonymous visitor gap-id) text)))
+
+(defn comments
+  "Every comment with this status, oldest first, with the gap it's about."
+  [status]
+  (db/query "select responses.id, gap_id, answer, reason, comment, commented_at, gaps.street, gaps.type
+             from responses join gaps on gaps.id = gap_id
+             where comment_status = ?
+             order by commented_at" status))
+
+(defn moderate!
+  "Approves or rejects a comment, unless it's been edited since the version from commented-at."
+  [id commented-at status]
+  (db/query "update responses set comment_status = ? where id = ? and commented_at = ?"
+            status id commented-at))
+
 (defn summary
-  "How many people gave each answer, and this visitor's own answer and reason if they've given them."
+  "How many people gave each answer, what this visitor said if they've answered,
+  and other people's approved comments."
   [gap-id visitor]
   {:counts (into {} (map (juxt :answer :n))
                  (db/query "select answer, count(*) as n from responses where gap_id = ? group by answer" gap-id))
    :mine (when visitor
-           (first (db/query "select answer, reason from responses where gap_id = ? and visitor = ?"
-                            gap-id (anonymous visitor gap-id))))})
+           (first (db/query "select answer, reason, comment, comment_status from responses
+                             where gap_id = ? and visitor = ?"
+                            gap-id (anonymous visitor gap-id))))
+   :comments (map :comment
+                  (db/query "select comment from responses
+                             where gap_id = ? and comment_status = 'approved' and visitor is not ?
+                             order by commented_at desc"
+                            gap-id (when visitor (anonymous visitor gap-id))))})

@@ -87,17 +87,30 @@
         (do (feedback/reason! (:id gap) (visitor request) reason)
             (question gap (visitor request))))))
 
-;; Hiding gaps
+(defn- add-comment
+  "Saves a comment from someone who has answered."
+  [{:keys [form-params] :as request}]
+  (let [gap (find-gap request)
+        text (feedback/tidy (get form-params "comment"))]
+    (or (refuse request gap)
+        (when-not (get-in gap [:feedback :mine]) {:status 404 :body "Please answer first"})
+        (when (> (count text) feedback/longest-comment) {:status 400 :body "That comment is too long"})
+        (do (feedback/comment! (:id gap) (visitor request) text)
+            (question gap (visitor request))))))
+
+;; Only for me: hiding gaps and checking comments
 
 (def ^:private refresh
   "Has htmx reload the page, since the list, the map and the counts all change."
   {:status 200 :headers {"HX-Refresh" "true"} :body ""})
 
-(defn- refuse-admin [request gap]
+(defn- refuse-admin
+  "Like refuse, but also checks that it's me."
+  [request found]
   (cond
     (not (admin? request)) {:status 403 :body "Please log in"}
     (not (get-in request [:headers "hx-request"])) {:status 403 :body "Please use the site"}
-    (nil? gap) {:status 404 :body "No such gap"}))
+    (nil? found) {:status 404 :body "Not found"}))
 
 (defn- future-date?
   "Whether this text is a real date after today."
@@ -124,6 +137,18 @@
 (defn- login-page [request] (html (views/login (admin? request) false)))
 
 (defn- go [path] {:status 303 :headers {"Location" path} :body ""})
+
+(defn- comments-page [request]
+  (if (admin? request) (html (views/comments-page)) (go "/login")))
+
+(defn- moderate
+  "Approves or rejects a comment, then sends the lists as they are now.
+  If the comment was edited in the meantime, that shows the new version, still waiting."
+  [{{:keys [id status]} :path-params :keys [form-params] :as request}]
+  (let [id (when (#{"approved" "rejected"} status) (parse-long id))]
+    (or (refuse-admin request id)
+        (do (feedback/moderate! id (get form-params "version") status)
+            (html (views/fragment (views/comment-lists)))))))
 
 (defn- log-in [{:keys [form-params]}]
   (if (login/correct? (get form-params "password"))
@@ -153,6 +178,9 @@
      ["/gap/:id" {:get gap-page}]
      ["/gap/:id/answer/:answer" {:post answer}]
      ["/gap/:id/reason/:reason" {:post reason}]
+     ["/gap/:id/comment" {:post add-comment}]
+     ["/comments" {:get comments-page}]
+     ["/comments/:id/:status" {:post moderate}]
      ["/gap/:id/hide" {:post hide}]
      ["/gap/:id/show" {:post show}]
      ["/login" {:get login-page :post log-in}]
