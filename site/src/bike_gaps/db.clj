@@ -23,6 +23,7 @@
       street         text,
       cross_streets  text,
       miles          real,                 -- empty for dead ends
+      stress         integer,              -- 1 (calm) to 4 (very stressful), or empty if there's no road
       shape          text not null,        -- GeoJSON
       active         integer not null default 1 check (active in (0, 1)),
       last_seen      text not null,
@@ -82,9 +83,21 @@
                         :foreign_keys "on"      ; SQLite ignores references without this
                         :busy_timeout 5000}))   ; wait for another write to finish, up to 5 s
 
-(defn create-tables! [db]
+(def newer-columns
+  "Columns added after the site went live, which older databases don't have yet."
+  [{:table "gaps" :column "stress" :type "integer"}])
+
+(defn- has-column? [db table column]
+  (seq (jdbc/execute! db ["select 1 from pragma_table_info(?) where name = ?" table column])))
+
+(defn create-tables!
+  "Makes any tables and columns that are missing. Leaves what's already there alone."
+  [db]
   (doseq [table tables]
-    (jdbc/execute! db [table])))
+    (jdbc/execute! db [table]))
+  (doseq [{:keys [table column type]} newer-columns]
+    (when-not (has-column? db table column)
+      (jdbc/execute! db [(str "alter table " table " add column " column " " type)]))))
 
 (def database (delay (connect file)))
 

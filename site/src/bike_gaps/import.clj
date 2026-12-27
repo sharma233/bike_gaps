@@ -28,7 +28,7 @@
 
 (defn- exported-gaps [file]
   (for [{:keys [properties geometry]} (:features (json/read-str (slurp file) :key-fn keyword))]
-    (assoc (select-keys properties [:script_id :type :status :street :cross_streets :miles])
+    (assoc (select-keys properties [:script_id :type :status :street :cross_streets :miles :stress])
            :shape geometry)))
 
 (defn- find-city [db]
@@ -83,7 +83,7 @@
 ;; Saving
 
 (defn- row [gap city-id run]
-  (-> (select-keys gap [:script_id :type :status :street :cross_streets :miles :shape])
+  (-> (select-keys gap [:script_id :type :status :street :cross_streets :miles :stress :shape])
       (update :shape json/write-str)
       (assoc :city_id city-id :active 1 :last_seen run)))
 

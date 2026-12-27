@@ -40,6 +40,10 @@ Run the site's tests with `clojure -M:test`. `compose.yaml` runs it on a server 
 
 The rules for finding gaps, and the reasons behind them, are in [docs/how-it-works.md](docs/how-it-works.md).
 
+## Contributing
+Ideas, fixes and corrections are welcome: open an issue or a pull request. If a lane is wrong or missing on the map,
+the best fix is in [OpenStreetMap](https://www.openstreetmap.org) itself, and it'll show up here after the next update.
+
 ## License
 The code is under the [MIT license](LICENSE). htmx and MapLibre, in `site/resources/public/vendor`, have their own licenses there.
 

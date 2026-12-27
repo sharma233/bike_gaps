@@ -9,6 +9,7 @@
   [["yes" {:label "Yes"
            :ask "How does it affect you?"
            :reasons [["avoid" "I avoid it"]
+                     ["sidewalk" "I take the sidewalk"]
                      ["unsafe" "I ride it, but it feels unsafe"]
                      ["fine" "It doesn’t bother me"]]}]
    ["no" {:label "No"

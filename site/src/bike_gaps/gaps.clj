@@ -13,12 +13,13 @@
   ([type] (:n (first (query "select count(*) as n from shown_gaps where type = ?" type)))))
 
 (defn top
-  "The first n gaps of one type, longest first. Dead ends have no length, so they go by street name."
+  "The first n gaps of one type: the most stressful streets first, then the longest.
+  Dead ends have no length, so they go by street name."
   [n type]
   (query "select id, type, status, street, cross_streets, miles
           from shown_gaps
           where type = ?
-          order by miles desc, street, id
+          order by stress desc, miles desc, street, id
           limit ?"
          type n))
 

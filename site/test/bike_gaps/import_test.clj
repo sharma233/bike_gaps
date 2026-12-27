@@ -86,3 +86,20 @@
     (is (thrown? Exception (import/save! db (export 2 ["b" "nonsense" "Elm" 44.95 44.97]))))
     (is (= [{:id 1 :script_id "a" :street "Oak" :active 1}] (rows db)) "nothing changed")
     (is (= [{:last_run "2026-01-01T00:00:00Z"}] (jdbc/execute! db ["select last_run from cities"] import/plain)))))
+
+(deftest adds-new-columns-to-an-older-database
+  (let [db (new-db)]
+    (import/save! db (export 1 ["a" "protection_gap" "Oak" 44.90 44.92]))
+    (doseq [sql ["drop view shown_gaps" "alter table gaps drop column stress"]]
+      (jdbc/execute! db [sql]))
+    (dotimes [_ 2] (db/create-tables! db))  ; the second time, there's nothing to do
+    (is (= [{:id 1 :script_id "a" :street "Oak" :active 1}] (rows db)) "nothing lost")
+    (is (= [{:stress nil}] (jdbc/execute! db ["select stress from shown_gaps"] import/plain)))))
+
+(deftest saves-the-stress-rating
+  (let [db (new-db)
+        file (export 1 ["a" "protection_gap" "Oak" 44.90 44.92])]
+    (spit file (json/write-str (assoc-in (json/read-str (slurp file)) ["features" 0 "properties" "stress"] 3)))
+    (.setLastModified file (.toEpochMilli (java.time.Instant/parse "2026-01-02T00:00:00Z")))
+    (import/save! db file)
+    (is (= [{:stress 3}] (jdbc/execute! db ["select stress from gaps"] import/plain)))))

@@ -18,6 +18,24 @@ Parts under 0.1 miles end to end are ignored. On the map, blue has no bike lane,
 **Dead end:** a route over 0.2 miles whose end is more than 150 m past its last crossing, and isn't inside a protection gap.
 Separated paths have more short stubs, so they also have to pass at 250 m. Using 250 m for painted lanes removes real dead ends.
 
+## How stressful each gap is
+Each gap's street is rated from 1 (calm) to 4 (very stressful), and the site lists the most stressful first.
+It's a simple version of Level of Traffic Stress, which bike planners use:
+
+| Rating | Any of these |
+|---|---|
+| 4 | 35 mph or more; 6 or more lanes; 30 mph with 4 or more lanes |
+| 3 | 30 mph; 4 or more lanes; a main road |
+| 2 | A road between a side street and a main road; over 20 mph with 3 lanes |
+| 1 | Everything else |
+
+- Long gaps are rated by the most stressful fifth of their street.
+- Where OpenStreetMap has no speed limit or lane count, it assumes a typical one for that kind of street.
+- Sidewalks don't lower the rating. If riders need one, that's part of the problem.
+- It doesn't count painted lanes, or how hard it is to cross other streets.
+- Gaps with no road beside them aren't rated.
+- Riders only see the rating after answering, so their answers can be used to check it.
+
 ## Places used to check the rules
 | Place | Expected |
 |---|---|
