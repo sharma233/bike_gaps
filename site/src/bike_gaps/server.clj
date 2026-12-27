@@ -3,7 +3,9 @@
             [bike-gaps.decisions :as decisions]
             [bike-gaps.feedback :as feedback]
             [bike-gaps.gaps :as gaps]
+            [bike-gaps.limits :as limits]
             [bike-gaps.login :as login]
+            [bike-gaps.settings :as settings]
             [bike-gaps.views :as views]
             [clojure.string :as str]
             [reitit.ring :as ring]
@@ -64,6 +66,18 @@
     (not (get-in request [:headers "hx-request"])) {:status 403 :body "Please answer from the site"}
     (or (not= 1 (:active gap)) (:hidden gap)) {:status 404 :body "No such gap"}))
 
+(defn- limited
+  "Takes a handler, and gives back one that refuses anyone who's doing this too often."
+  [kind handler]
+  (fn [request]
+    (if (limits/allow? kind (limits/address request))
+      (handler request)
+      {:status 429 :body "That’s a lot at once! Please wait a while and try again."})))
+
+(def ^:private cookie-rules
+  (cond-> {:http-only true :same-site :lax}
+    settings/https? (assoc :secure true)))
+
 (defn- answer
   "Saves an answer, and gives the visitor a cookie so they can change it later."
   [{{:keys [answer]} :path-params :as request}]
@@ -73,8 +87,7 @@
         (let [visitor (or (visitor request) (feedback/new-visitor))]
           (feedback/answer! gap visitor answer)
           (assoc (question gap visitor)
-                 :cookies {"visitor" {:value visitor :path "/" :max-age (* 60 60 24 365)
-                                      :http-only true :same-site :lax}})))))
+                 :cookies {"visitor" (assoc cookie-rules :value visitor :path "/" :max-age (* 60 60 24 365))})))))
 
 (defn- reason
   "Saves the reason for an answer. It has to be one that goes with the answer they gave."
@@ -134,7 +147,7 @@
         (do (decisions/show! gap)
             refresh))))
 
-(defn- login-page [request] (html (views/login (admin? request) false)))
+(defn- login-page [request] (html (views/login (admin? request) nil)))
 
 (defn- go [path] {:status 303 :headers {"Location" path} :body ""})
 
@@ -150,11 +163,16 @@
         (do (feedback/moderate! id (get form-params "version") status)
             (html (views/fragment (views/comment-lists)))))))
 
-(defn- log-in [{:keys [form-params]}]
-  (if (login/correct? (get form-params "password"))
+(defn- log-in [{:keys [form-params] :as request}]
+  (cond
+    (not (limits/allow? :login (limits/address request)))
+    (assoc (html (views/login false "Too many tries. Please wait 15 minutes.")) :status 429)
+
+    (login/correct? (get form-params "password"))
     (assoc (go "/login") :session {:admin true})
-    (do (Thread/sleep 1000)  ; slows down guessing
-        (assoc (html (views/login false true)) :status 403))))
+
+    :else
+    (assoc (html (views/login false "That password isn’t right.")) :status 403)))
 
 (defn- log-out [_] (assoc (go "/login") :session nil))
 
@@ -176,9 +194,9 @@
     [["/" {:get home}]
      ["/gaps" {:get gap-list}]
      ["/gap/:id" {:get gap-page}]
-     ["/gap/:id/answer/:answer" {:post answer}]
-     ["/gap/:id/reason/:reason" {:post reason}]
-     ["/gap/:id/comment" {:post add-comment}]
+     ["/gap/:id/answer/:answer" {:post (limited :answer answer)}]
+     ["/gap/:id/reason/:reason" {:post (limited :answer reason)}]
+     ["/gap/:id/comment" {:post (limited :comment add-comment)}]
      ["/comments" {:get comments-page}]
      ["/comments/:id/:status" {:post moderate}]
      ["/gap/:id/hide" {:post hide}]
@@ -191,9 +209,9 @@
      ["/lanes.geojson" {:get lanes}]
      ["/assets/*" (ring/create-resource-handler)]])
    (ring/create-default-handler)
-   {:middleware [wrap-params wrap-cookies
+   {:middleware [limits/wrap-size wrap-params wrap-cookies
                  [wrap-session {:cookie-name "session"
-                                :cookie-attrs {:http-only true :same-site :lax :max-age (* 60 60 24 30)}}]]}))
+                                :cookie-attrs (assoc cookie-rules :max-age (* 60 60 24 30))}]]}))
 
 (defn -main []
   (db/create-tables! @db/database)

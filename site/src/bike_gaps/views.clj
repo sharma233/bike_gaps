@@ -256,6 +256,7 @@
     [:section#panel {:aria-live "polite" :data-open (:id open)}
      (when open (panel open))]]
    [:main#gaps (gap-list nil)]
+   [:div#problem {:role "alert"}]
    [:script {:src "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" :defer true}]
    [:script {:src "/assets/map.js" :defer true}]))
 
@@ -281,7 +282,7 @@
 
 (defn login
   "The login page, or a log out button if I'm already logged in."
-  [admin wrong]
+  [admin problem]
   (page "Log in | Minneapolis bike gaps" tagline
         [:header.login
          (if admin
@@ -292,7 +293,7 @@
             [:button "Log out"]]
            [:form {:method "post" :action "/login"}
             [:h1 "Log in"]
-            (when wrong [:p {:role "alert"} "That password isn’t right."])
+            (when problem [:p {:role "alert"} problem])
             [:label "Password"
              [:input {:name "password" :type "password" :required true :autofocus true
                       :autocomplete "current-password"}]]

@@ -131,3 +131,15 @@ document.addEventListener("click", (e) => {
     openedFrom = null;
   }
 });
+
+// htmx ignores errors, so say when a tap didn't work
+const problem = document.getElementById("problem");
+let hideProblem;
+function showProblem(text) {
+  problem.textContent = text;
+  clearTimeout(hideProblem);
+  hideProblem = setTimeout(() => (problem.textContent = ""), 6000);
+}
+document.addEventListener("htmx:responseError", ({ detail: { xhr } }) =>
+  showProblem(xhr.status === 429 ? xhr.responseText : "That didn’t work. Please reload the page and try again."));
+document.addEventListener("htmx:sendError", () => showProblem("We couldn’t reach the site. Check your connection."));
