@@ -32,7 +32,8 @@ ol { list-style: none; margin: 0; padding: 0; }
 .gap { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 16px;
        border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; }
 .gap:hover { background: #f3f4f6; }
-main h2 { margin: 0; padding: 18px 16px 6px; font-size: 1rem; }
+main h2 { margin: 0; padding: 18px 16px 2px; font-size: 1rem; }
+main section > p { margin: 0; padding: 0 16px 8px; color: var(--soft); font-size: .9rem; }
 .more { width: 100%; min-height: 44px; border: 0; border-bottom: 1px solid var(--line); background: none;
         color: #1d4ed8; font-weight: 600; }
 .more:hover { background: #f3f4f6; }

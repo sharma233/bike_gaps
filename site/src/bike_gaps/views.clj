@@ -6,11 +6,14 @@
 (def types
   "Gap types in the order the filter buttons show them."
   [["protection_gap" {:one "Protection gap" :many "Protection gaps"
-                      :about "Separated paths meet this street, but along it there's only a painted lane."}]
+                      :about "Separated paths meet this street, but along it there's only a painted lane."
+                      :intro "Streets where separated paths meet but there's only a painted lane."}]
    ["missing_link" {:one "Missing link" :many "Missing links"
-                    :about "Joining these streets would connect two separate parts of the bike network."}]
+                    :about "Joining these streets would connect two separate parts of the bike network."
+                    :intro "Two parts of the bike network that are not connected."}]
    ["dead_end" {:one "Dead end" :many "Dead ends"
-                :about "A bike route stops here without connecting to another one."}]])
+                :about "A bike route stops here without connecting to another one."
+                :intro "An abrupt end to a bike route with no connections."}]])
 
 (def info (into {} types))
 
@@ -61,10 +64,11 @@
 
 (defn- group
   "Heading and first few gaps of one type. Clicking \"Show all\" swaps that row for the rest."
-  [[type {:keys [many]}]]
+  [[type {:keys [many intro]}]]
   (let [total (count (gaps/of-type type))]
     [:section
      [:h2 many]
+     [:p intro]
      [:ol
       (map gap-row (gaps/top group-size type))
       (when (> total group-size)
