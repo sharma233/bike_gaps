@@ -1,5 +1,6 @@
 (ns bike-gaps.views
-  (:require [bike-gaps.gaps :as gaps]
+  (:require [bike-gaps.feedback :as feedback]
+            [bike-gaps.gaps :as gaps]
             [clojure.string :as str]
             [hiccup2.core :as h]))
 
@@ -7,12 +8,15 @@
   "Gap types in the order the filter buttons show them."
   [["protection_gap" {:one "Protection gap" :many "Protection gaps"
                       :about "Separated paths meet this street, but along it there's only a painted lane."
+                      :question "Does the protected lane really disappear here?"
                       :intro "Streets where separated paths meet but there's only a painted lane."}]
    ["missing_link" {:one "Missing link" :many "Missing links"
                     :about "Joining these streets would connect two separate parts of the bike network."
+                    :question "Is a bike lane missing here?"
                     :intro "Two parts of the bike network that are not connected."}]
    ["dead_end" {:one "Dead end" :many "Dead ends"
                 :about "A bike route stops here without connecting to another one."
+                :question "Does the bike route really stop here?"
                 :intro "An abrupt end to a bike route with no connections."}]])
 
 (def info (into {} types))
@@ -90,13 +94,31 @@
      [:ol (map gap-row (gaps/of-type selected))]
      (map group types))))
 
-(defn- current-details [{:keys [type status]}]
+(defn question
+  "Asks if a gap is real. Counts only show once you've answered, so they don't sway you.
+  htmx swaps this whole block for an updated one after a tap."
+  [{:keys [id type feedback]}]
+  (let [{:keys [mine counts]} feedback]
+    [:div#feedback
+     [:p.question (get-in info [type :question])]
+     [:div.answers
+      (for [[answer label] feedback/answers]
+        [:button {:id (str "answer-" answer)
+                  :aria-pressed (str (= answer mine))
+                  :hx-post (str "/gap/" id "/answer/" answer)
+                  :hx-target "#feedback"
+                  :hx-swap "outerHTML"}
+         label (when mine [:span.count " " (get counts answer 0)])])]
+     (when mine [:p.thanks "Thanks! You can tap another answer to change yours."])]))
+
+(defn- current-details [{:keys [type status] :as gap}]
   (list
    [:p (get-in info [type :about])]
    (when status
      [:p.status (if (= status "needs checking")
                   "We still need to check what's there today."
-                  (str "Today: " status))])))
+                  (str "Today: " status))])
+   (question gap)))
 
 (defn- readable-date
   "Turns 2026-12-26T16:02:26Z into December 26, 2026."

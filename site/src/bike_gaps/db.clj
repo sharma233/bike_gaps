@@ -1,6 +1,7 @@
 (ns bike-gaps.db
   "The SQLite database: where it is and what its tables look like."
-  (:require [next.jdbc :as jdbc]))
+  (:require [next.jdbc :as jdbc]
+            [next.jdbc.result-set :as rs]))
 
 (def file "../bike_gaps.db")
 
@@ -33,6 +34,18 @@
       reason      text not null,           -- what to check, in plain words
       created_at  text not null,
       done        integer not null default 0 check (done in (0, 1))
+    ) strict"
+
+   "create table if not exists responses (
+      id            integer primary key,
+      gap_id        integer not null references gaps (id),
+      visitor       text not null,         -- scrambled, and different for every gap
+      answer        text not null check (answer in ('yes', 'no', 'construction', 'unsure')),
+      street        text,                  -- street and location when they answered
+      location      text not null,
+      data_version  text not null,         -- which export they were looking at
+      created_at    text not null,
+      unique (gap_id, visitor)             -- one answer each
     ) strict"])
 
 (defn connect
@@ -45,3 +58,10 @@
 (defn create-tables! [db]
   (doseq [table tables]
     (jdbc/execute! db [table])))
+
+(def database (delay (connect file)))
+
+(defn query
+  "Runs some SQL and returns a list of maps, such as {:street \"Oak Street\"}."
+  [sql & values]
+  (jdbc/execute! @database (into [sql] values) {:builder-fn rs/as-unqualified-maps}))

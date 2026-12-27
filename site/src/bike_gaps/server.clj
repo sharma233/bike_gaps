@@ -1,12 +1,23 @@
 (ns bike-gaps.server
-  (:require [bike-gaps.gaps :as gaps]
+  (:require [bike-gaps.db :as db]
+            [bike-gaps.feedback :as feedback]
+            [bike-gaps.gaps :as gaps]
             [bike-gaps.views :as views]
             [reitit.ring :as ring]
             [ring.adapter.jetty :as jetty]
+            [ring.middleware.cookies :refer [wrap-cookies]]
             [ring.middleware.params :refer [wrap-params]]))
 
 (defn- html [body]
-  {:status 200 :headers {"Content-Type" "text/html; charset=utf-8"} :body body})
+  {:status 200
+   :headers {"Content-Type" "text/html; charset=utf-8"
+             "Cache-Control" "private, no-cache"}  ; pages can include a visitor's own answer
+   :body body})
+
+(defn- visitor
+  "The ID in this visitor's cookie. They only have one once they've answered something."
+  [request]
+  (get-in request [:cookies "visitor" :value]))
 
 (defn- home [_] (html (views/home)))
 
@@ -14,8 +25,9 @@
   (let [type (get query-params "type")]
     (html (views/fragment (views/gap-list (when (views/info type) type))))))
 
-(defn- find-gap [{{:keys [id]} :path-params}]
-  (some-> (parse-long id) gaps/by-id))
+(defn- find-gap [{{:keys [id]} :path-params :as request}]
+  (when-let [gap (some-> (parse-long id) gaps/by-id)]
+    (assoc gap :feedback (feedback/summary (:id gap) (visitor request)))))
 
 (defn- gap-page [request]
   (if-let [gap (find-gap request)]
@@ -29,6 +41,21 @@
     (assoc-in (html (views/fragment (views/panel gap)))
               [:headers "HX-Replace-Url"] (str "/gap/" (:id gap)))
     {:status 404 :headers {"Content-Type" "text/plain"} :body "No such gap"}))
+
+(defn- answer
+  "Saves a yes, no or not sure. Only htmx sends the hx-request header, and other websites can't fake it."
+  [{{:keys [answer]} :path-params :keys [headers] :as request}]
+  (let [gap (find-gap request)
+        known? (some #{answer} (map first feedback/answers))]
+    (cond
+      (not (headers "hx-request")) {:status 403 :body "Please answer from the site"}
+      (not (and known? (= 1 (:active gap)))) {:status 404 :body "No such gap or answer"}
+      :else
+      (let [visitor (or (visitor request) (feedback/new-visitor))]
+        (feedback/answer! gap visitor answer)
+        (assoc (html (views/fragment (views/question (assoc gap :feedback (feedback/summary (:id gap) visitor)))))
+               :cookies {"visitor" {:value visitor :path "/" :max-age (* 60 60 24 365)
+                                    :http-only true :same-site :lax}})))))
 
 (defn- more [{{:keys [type]} :path-params}]
   (if (views/info type)
@@ -48,14 +75,16 @@
     [["/" {:get home}]
      ["/gaps" {:get gap-list}]
      ["/gap/:id" {:get gap-page}]
+     ["/gap/:id/answer/:answer" {:post answer}]
      ["/panel/:id" {:get panel}]
      ["/more/:type" {:get more}]
      ["/gaps.geojson" {:get gap-shapes}]
      ["/lanes.geojson" {:get lanes}]
      ["/assets/*" (ring/create-resource-handler)]])
    (ring/create-default-handler)
-   {:middleware [wrap-params]}))
+   {:middleware [wrap-params wrap-cookies]}))
 
 (defn -main []
+  (db/create-tables! @db/database)
   (println "http://localhost:3000 with" (gaps/total) "gaps")
   (jetty/run-jetty app {:host "127.0.0.1" :port 3000}))

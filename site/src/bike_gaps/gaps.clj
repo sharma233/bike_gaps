@@ -1,19 +1,10 @@
 (ns bike-gaps.gaps
   "Reads gaps from the database."
-  (:require [bike-gaps.db :as db]
+  (:require [bike-gaps.db :refer [query]]
             [bike-gaps.matching :as matching]
-            [clojure.data.json :as json]
-            [next.jdbc :as jdbc]
-            [next.jdbc.result-set :as rs]))
+            [clojure.data.json :as json]))
 
 (def lanes-file "../minneapolis_lanes.geojson")
-
-(def ^:private database (delay (db/connect db/file)))
-
-(defn- query
-  "Runs some SQL and returns a list of maps, such as {:street \"Oak Street\"}."
-  [sql & values]
-  (jdbc/execute! @database (into [sql] values) {:builder-fn rs/as-unqualified-maps}))
 
 (defn total
   "How many gaps there are, in all or of one type."
