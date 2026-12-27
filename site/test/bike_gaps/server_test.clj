@@ -15,6 +15,7 @@
         files (map second (re-seq #"(?:src|href)=\"(/assets/[^\"]+)" body))]
     (is (= 200 status))
     (is (str/includes? (get headers "Content-Security-Policy") "default-src 'self'"))
+    (is (not (str/includes? (get headers "Content-Security-Policy") "script-src 'self' 'unsafe")))
     (is (= 6 (count files)))
     (is (not (re-find #"(?:src|href)=\"http" body)))
     (is (= #{200} (set (map (comp :status fetch) files))) "they all exist")))

@@ -227,9 +227,10 @@
   (-> (ring/create-resource-handler) wrap-caching wrap-not-modified))
 
 (def ^:private security-headers
-  "Tells browsers to only run our own scripts, and only load map data from us and OpenFreeMap.
-  Even if someone got a script into a page, it wouldn't run."
+  "Tells browsers to only run our own scripts and Cloudflare's visitor counts, and only load map data
+  from us and OpenFreeMap. Even if someone got a script into a page, it wouldn't run."
   {"Content-Security-Policy" (str "default-src 'self'; "
+                                  "script-src 'self' https://static.cloudflareinsights.com/beacon.min.js/; "
                                   "connect-src 'self' https://tiles.openfreemap.org; "
                                   "img-src 'self' data: blob:; "
                                   "worker-src blob:; "       ; MapLibre draws in the background
