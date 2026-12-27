@@ -94,22 +94,33 @@
      [:ol (map gap-row (gaps/of-type selected))]
      (map group types))))
 
+(defn- choice
+  "A button that sends an answer or a reason. htmx swaps the whole feedback block for an updated one."
+  [url value chosen & label]
+  [:button {:id (str "choose-" value)
+            :aria-pressed (str (= value chosen))
+            :hx-post (str url value)
+            :hx-target "#feedback"
+            :hx-swap "outerHTML"}
+   label])
+
 (defn question
-  "Asks if a gap is real. Counts only show once you've answered, so they don't sway you.
-  htmx swaps this whole block for an updated one after a tap."
+  "Asks if a gap is real, then why. Counts only show once you've answered, so they don't sway you."
   [{:keys [id type feedback]}]
-  (let [{:keys [mine counts]} feedback]
+  (let [{:keys [mine counts]} feedback
+        {:keys [ask reasons]} (feedback/info (:answer mine))]
     [:div#feedback
      [:p.question (get-in info [type :question])]
      [:div.answers
-      (for [[answer label] feedback/answers]
-        [:button {:id (str "answer-" answer)
-                  :aria-pressed (str (= answer mine))
-                  :hx-post (str "/gap/" id "/answer/" answer)
-                  :hx-target "#feedback"
-                  :hx-swap "outerHTML"}
-         label (when mine [:span.count " " (get counts answer 0)])])]
-     (when mine [:p.thanks "Thanks! You can tap another answer to change yours."])]))
+      (for [[answer {:keys [label]}] feedback/answers]
+        (choice (str "/gap/" id "/answer/") answer (:answer mine)
+                label (when mine [:span.count " " (get counts answer 0)])))]
+     (when reasons
+       (list [:p.question ask]
+             [:div.reasons
+              (for [[reason label] reasons]
+                (choice (str "/gap/" id "/reason/") reason (:reason mine) label))]))
+     (when mine [:p.thanks "Thanks! You can tap again to change your answer."])]))
 
 (defn- current-details [{:keys [type status] :as gap}]
   (list

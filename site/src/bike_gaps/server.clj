@@ -42,20 +42,39 @@
               [:headers "HX-Replace-Url"] (str "/gap/" (:id gap)))
     {:status 404 :headers {"Content-Type" "text/plain"} :body "No such gap"}))
 
+(defn- question [gap visitor]
+  (html (views/fragment (views/question (assoc gap :feedback (feedback/summary (:id gap) visitor))))))
+
+(defn- refuse
+  "A response if this isn't a tap on a current gap from our own site, or nil if it's fine.
+  Only htmx sends the hx-request header, and other websites can't fake it."
+  [request gap]
+  (cond
+    (not (get-in request [:headers "hx-request"])) {:status 403 :body "Please answer from the site"}
+    (not= 1 (:active gap)) {:status 404 :body "No such gap"}))
+
 (defn- answer
-  "Saves a yes, no or not sure. Only htmx sends the hx-request header, and other websites can't fake it."
-  [{{:keys [answer]} :path-params :keys [headers] :as request}]
+  "Saves an answer, and gives the visitor a cookie so they can change it later."
+  [{{:keys [answer]} :path-params :as request}]
+  (let [gap (find-gap request)]
+    (or (refuse request gap)
+        (when-not (feedback/info answer) {:status 404 :body "No such answer"})
+        (let [visitor (or (visitor request) (feedback/new-visitor))]
+          (feedback/answer! gap visitor answer)
+          (assoc (question gap visitor)
+                 :cookies {"visitor" {:value visitor :path "/" :max-age (* 60 60 24 365)
+                                      :http-only true :same-site :lax}})))))
+
+(defn- reason
+  "Saves the reason for an answer. It has to be one that goes with the answer they gave."
+  [{{:keys [reason]} :path-params :as request}]
   (let [gap (find-gap request)
-        known? (some #{answer} (map first feedback/answers))]
-    (cond
-      (not (headers "hx-request")) {:status 403 :body "Please answer from the site"}
-      (not (and known? (= 1 (:active gap)))) {:status 404 :body "No such gap or answer"}
-      :else
-      (let [visitor (or (visitor request) (feedback/new-visitor))]
-        (feedback/answer! gap visitor answer)
-        (assoc (html (views/fragment (views/question (assoc gap :feedback (feedback/summary (:id gap) visitor)))))
-               :cookies {"visitor" {:value visitor :path "/" :max-age (* 60 60 24 365)
-                                    :http-only true :same-site :lax}})))))
+        answered (get-in gap [:feedback :mine :answer])
+        reasons (map first (:reasons (feedback/info answered)))]
+    (or (refuse request gap)
+        (when-not (some #{reason} reasons) {:status 404 :body "No such reason"})
+        (do (feedback/reason! (:id gap) (visitor request) reason)
+            (question gap (visitor request))))))
 
 (defn- more [{{:keys [type]} :path-params}]
   (if (views/info type)
@@ -76,6 +95,7 @@
      ["/gaps" {:get gap-list}]
      ["/gap/:id" {:get gap-page}]
      ["/gap/:id/answer/:answer" {:post answer}]
+     ["/gap/:id/reason/:reason" {:post reason}]
      ["/panel/:id" {:get panel}]
      ["/more/:type" {:get more}]
      ["/gaps.geojson" {:get gap-shapes}]

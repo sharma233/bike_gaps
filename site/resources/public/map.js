@@ -14,6 +14,7 @@ const panel = document.getElementById("panel");
 const layers = ["protection_gap", "missing_link", "dead_end"];
 const loaded = fetch("/gaps.geojson").then((r) => r.json());
 let selected = null;
+let openedFrom = null;  // the list row that opened the panel
 let zoomNext = null;  // gap to zoom to once its panel is showing
 
 map.on("load", async () => {
@@ -100,19 +101,33 @@ async function zoomTo(id) {
     const [west, south, east, north] = gone.dataset.bounds.match(/-?[\d.]+/g).map(Number);
     add([[west, south], [east, north]]);
   } else return;
-  // The bottom leaves room for the map credit
-  map.fitBounds(bounds, { padding: { top: 40, bottom: 60, left: 40, right: 40 }, maxZoom: 16 });
+  // Leave room for the map credit at the bottom and, on wide screens, the panel on the left
+  const left = phone.matches ? 40 : 340;
+  map.fitBounds(bounds, { padding: { top: 40, bottom: 60, left, right: 40 }, maxZoom: 16 });
 }
 
-panel.addEventListener("htmx:afterSwap", () => {
+const phone = matchMedia("(max-width: 799px)");
+
+panel.addEventListener("htmx:afterSwap", (e) => {
+  if (e.detail.target !== panel) return;  // just an answer, not a new gap
   if (zoomNext) zoomTo(zoomNext);
   zoomNext = null;
+  // On phones the panel is above the list, so bring it into view just under the map
+  if (phone.matches) {
+    scrollBy(0, panel.getBoundingClientRect().top - map.getContainer().offsetHeight);
+  }
 });
 
 document.addEventListener("click", (e) => {
   const row = e.target.closest("[data-gap]");
   const filter = e.target.closest("[data-filter]");
+  if (row && !panel.contains(row)) openedFrom = row;
   if (row) { zoomNext = Number(row.dataset.gap); pick(zoomNext); }
   if (filter) { show(filter.dataset.filter); closePanel(); }
-  if (e.target.closest(".close")) closePanel();
+  if (e.target.closest(".close")) {
+    closePanel();
+    // Go back to the same place in the list
+    if (phone.matches && openedFrom?.isConnected) openedFrom.scrollIntoView({ block: "center" });
+    openedFrom = null;
+  }
 });
