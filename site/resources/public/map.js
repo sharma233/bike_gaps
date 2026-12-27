@@ -1,5 +1,7 @@
 // The map. htmx handles the list and the panel; this keeps the map in step with them.
-const RED = "#d92d20", BLUE = "#2563eb", PURPLE = "#8b2fc9", GRAY = "#6b7280", BLACK = "#111827";
+// Gaps are colored by how stressful their street is, and gray if it isn't rated. Keep in step with site.css
+const STRESS = ["match", ["get", "stress"], 4, "#6b0a2c", 3, "#c81e4f", 2, "#ec7391", 1, "#f5b5c3", "#6b7280"];
+const WORST_ON_TOP = ["coalesce", ["get", "stress"], 0];
 // Existing lanes, muted so the gaps stand out. Keep in step with .line in site.css
 const LANES = ["match", ["get", "type"], "separated", "#6fae87", "shared path", "#6db9bd", "#dfb56c"];
 
@@ -30,29 +32,29 @@ map.on("load", async () => {
 
   map.addLayer({
     id: "protection_gap", type: "fill", source: "gaps", filter: only("protection_gap"),
-    paint: { "fill-color": RED, "fill-opacity": picked(0.7, 0.35) },
+    layout: { "fill-sort-key": WORST_ON_TOP },
+    paint: { "fill-color": STRESS, "fill-opacity": picked(0.7, 0.55) },
   });
   map.addLayer({
     id: "protection_gap_edge", type: "line", source: "gaps", filter: only("protection_gap"),
-    paint: { "line-color": RED, "line-width": picked(3, 1.5) },
+    layout: { "line-sort-key": WORST_ON_TOP },
+    paint: { "line-color": STRESS, "line-width": picked(4, 2) },
   });
   map.addLayer({
     id: "missing_link", type: "line", source: "gaps", filter: only("missing_link"),
-    layout: { "line-cap": "round" },
-    paint: {
-      "line-color": ["match", ["get", "status"], "no bike lane", BLUE, "shared lane only", PURPLE, GRAY],
-      "line-width": picked(10, 6),
-    },
+    layout: { "line-sort-key": WORST_ON_TOP },
+    paint: { "line-color": STRESS, "line-width": picked(10, 6), "line-dasharray": [1, 0.4] },
   });
   map.addLayer({
     id: "short_break", type: "line", source: "gaps", filter: only("short_break"),
-    layout: { "line-cap": "round" },
-    paint: { "line-color": BLACK, "line-width": picked(10, 6) },
+    layout: { "line-cap": "round", "line-sort-key": WORST_ON_TOP },
+    paint: { "line-color": STRESS, "line-width": picked(10, 6) },
   });
   map.addLayer({
     id: "dead_end", type: "circle", source: "gaps", filter: only("dead_end"),
+    layout: { "circle-sort-key": WORST_ON_TOP },
     paint: {
-      "circle-color": BLACK, "circle-radius": picked(9, 4.5),
+      "circle-color": STRESS, "circle-radius": picked(9, 5),
       "circle-stroke-color": "#fff", "circle-stroke-width": 1.5,
     },
   });

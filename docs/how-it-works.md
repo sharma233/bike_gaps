@@ -15,7 +15,7 @@ It ends at the last path it meets that's at least 250 m long, not where the pain
 shorter ones count too. Beyond that, the painted lane can still have a dead end.
 
 **Missing link:** a route along real streets, up to 0.6 miles, that joins two separate parts of the network.
-Parts under 0.1 miles end to end are ignored. On the map, blue has no bike lane, purple has a shared lane only, and gray needs checking.
+Parts under 0.1 miles end to end are ignored. Each one says if the street has no bike lane, a shared lane only, or needs checking.
 
 **Short break:** two dead ends on the same street, up to 210 m apart, that face each other.
 It replaces both dead ends. If a missing link already joins them, that's used instead.
@@ -39,7 +39,9 @@ It's a simple version of Level of Traffic Stress, which bike planners use:
 - Sidewalks don't lower the rating. If riders need one, that's part of the problem.
 - It doesn't count painted lanes, or how hard it is to cross other streets.
 - Gaps with no road beside them aren't rated.
-- Riders only see the rating after answering, so their answers can be used to check it.
+- On the site, color shows the rating and shape shows the type of gap: bands for protection gaps, dashes for missing links,
+  short bars for short breaks and dots for dead ends.
+- Riders can see the rating before they answer, so it may sway how they say a gap affects them.
 
 ## Places used to check the rules
 | Place | Expected |

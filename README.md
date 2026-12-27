@@ -2,7 +2,7 @@
 
 Finds the places where Minneapolis's bike network lets riders down, shows them on a map, and asks riders if they're real.
 
-![A map of Minneapolis with one gap open, asking if the protected lane really disappears there](docs/screenshot.png)
+![A map of Minneapolis with its bike network gaps colored by how stressful each street is, beside a list with the worst first](docs/screenshot.png)
 
 It looks for three kinds of gap:
 - **Protection gaps:** separated paths meet a street, but along it there's only a painted lane.

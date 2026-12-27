@@ -43,7 +43,8 @@
   (is (= ["Elm" "Oak"] (map :street (gaps/of-type "dead_end"))) "by name when nothing is rated")
   (db/query "update gaps set stress = 4 where street = 'Oak'")
   (is (= ["Oak" "Elm"] (map :street (gaps/of-type "dead_end"))))
-  (is (not (str/includes? (:body (fetch "/gap/1")) "very stressful")) "not before answering")
+  (is (str/includes? (:body (fetch "/panel/1")) "Very stressful"))
+  (is (str/includes? (:body (fetch "/panel/2")) "Not rated"))
+  (is (str/includes? (gaps/geojson) "\"stress\":4"))
   (let [answered (server/app {:request-method :post :uri "/gap/1/answer/yes" :headers {"hx-request" "true"}})]
-    (is (str/includes? (:body answered) "very stressful"))
     (is (str/includes? (:body answered) "I take the sidewalk"))))

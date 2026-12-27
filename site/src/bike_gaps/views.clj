@@ -27,13 +27,18 @@
 
 (def info (into {} types))
 
-(defn- dot
-  "Colored dot matching the gap's color on the map."
-  [{:keys [type status]}]
-  [:span.dot {:class [type (case status
-                             "shared lane only" "shared"
-                             "needs checking" "unsure"
-                             nil)]}])
+(def stress-words
+  {4 "Very stressful" 3 "Stressful" 2 "Fairly calm" 1 "Calm" nil "Not rated"})
+
+(defn- stress-class
+  "The class that sets a gap's color, such as stress-4. The colors are in site.css and map.js."
+  [stress]
+  (str "stress-" (or stress "none")))
+
+(defn- mark
+  "A small mark like the gap on the map: the shape shows its type, and the color how stressful it is."
+  [{:keys [type stress]}]
+  [:span.mark {:class [type (stress-class stress)]}])
 
 (defn- length [{:keys [miles]}]
   (when miles (format "%.2f mi" (double miles))))
@@ -49,14 +54,14 @@
   (when cross_streets
     (str/replace cross_streets #"\w+" #(get short-words % %))))
 
-(defn- gap-row [{:keys [id street] :as gap}]
+(defn- gap-row [{:keys [id street stress] :as gap}]
   [:li
    [:button.gap {:data-gap id
                  :hx-get (str "/panel/" id)
                  :hx-target "#panel"}
-    (dot gap)
+    (mark gap)
     [:span.street street [:small (where gap)]]
-    [:span.length (length gap)]]])
+    [:span.length (length gap) [:small (stress-words stress)]]]])
 
 (defn- filter-button [type label selected]
   [:button {:data-filter (or type "")
@@ -96,7 +101,7 @@
     (filter-button nil "All" selected)
     (for [[type {:keys [many]}] types]
       (filter-button type many selected))]
-   [:p.order "The most stressful streets come first, going by speed limit and lanes."]
+   [:p.order "The most stressful streets come first."]
    (if selected
      [:ol (map gap-row (gaps/of-type selected))]
      (map group types))))
@@ -110,9 +115,6 @@
             :hx-target "#feedback"
             :hx-swap "outerHTML"}
    label])
-
-(def stress-words
-  {1 "calm" 2 "fairly calm" 3 "stressful" 4 "very stressful"})
 
 (def comment-notes
   "What we tell people about their own comment."
@@ -133,9 +135,9 @@
    [:button "Send comment"]])
 
 (defn question
-  "Asks if a gap is real, then why. Counts, our rating and comments only show once you've answered,
+  "Asks if a gap is real, then why. Counts and comments only show once you've answered,
   so they don't sway you."
-  [{:keys [id type stress feedback]}]
+  [{:keys [id type feedback]}]
   (let [{:keys [mine counts comments]} feedback
         {:keys [ask reasons]} (feedback/info (:answer mine))]
     [:div#feedback
@@ -151,9 +153,6 @@
                 (choice (str "/gap/" id "/reason/") reason (:reason mine) label))]))
      (when mine
        (list [:p.thanks "Thanks! You can tap again to change your answer."]
-             (when stress
-               [:p "Going by its speed limit and lanes, we rated this street "
-                [:strong (stress-words stress)] " to ride."])
              (comment-form id mine)
              (when (seq comments)
                (list [:p.question "What others said"]
@@ -171,8 +170,10 @@
      [:input {:name "until" :type "date" :min (str (.plusDays (java.time.LocalDate/now) 1))}]]
     [:button "Hide it"]]])
 
-(defn- current-details [{:keys [type status admin] :as gap}]
+(defn- current-details [{:keys [type status stress admin] :as gap}]
   (list
+   [:p.rating [:span.swatch {:class (stress-class stress)}] (stress-words stress)
+    [:span.where (if stress " · from its speed limit and lanes" " · no road beside it")]]
    [:p (get-in info [type :about])]
    (when status
      [:p.status (if (= status "needs checking")
@@ -218,7 +219,7 @@
 (defn panel [{:keys [street type active hidden] :as gap}]
   (list
    [:button.close {:aria-label "Close"} "×"]
-   [:p.kind (dot gap) (get-in info [type :one])]
+   [:p.kind (mark gap) (get-in info [type :one])]
    [:h2 street]
    [:p.where (str/join " · " (remove nil? [(where gap) (length gap)]))]
    (cond
@@ -269,6 +270,9 @@
     github-link
     [:h1 (gaps/total) " gaps in Minneapolis’s bike network"]
     [:p tagline]
+    [:p.key "Gaps:"
+     (for [[stress words] (sort-by #(- (or (key %) 0)) stress-words)]
+       [:span [:span.swatch {:class (stress-class stress)}] (str/lower-case words)])]
     [:p.key "Lanes today:"
      [:span [:span.line.separated] "separated"]
      [:span [:span.line.shared-path] "shared path"]

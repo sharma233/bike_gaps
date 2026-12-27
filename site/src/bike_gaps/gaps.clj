@@ -16,7 +16,7 @@
   "The first n gaps of one type: the most stressful streets first, then the longest.
   Dead ends have no length, so they go by street name."
   [n type]
-  (query "select id, type, status, street, cross_streets, miles
+  (query "select id, type, status, street, cross_streets, miles, stress
           from shown_gaps
           where type = ?
           order by stress desc, miles desc, street, id
@@ -61,7 +61,7 @@
   []
   (json/write-str
    {:type "FeatureCollection"
-    :features (for [{:keys [id type status shape]} (query "select id, type, status, shape from shown_gaps")]
+    :features (for [{:keys [id type stress shape]} (query "select id, type, stress, shape from shown_gaps")]
                 {:type "Feature"
-                 :properties {:id id :type type :status status}
+                 :properties {:id id :type type :stress stress}
                  :geometry (json/read-str shape)})}))
