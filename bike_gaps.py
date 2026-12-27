@@ -2,6 +2,7 @@
 # Setup: pip install osmnx folium mapclassify matplotlib scipy
 # View:  python -m http.server, then open http://localhost:8000/minneapolis_gaps.html
 
+import re
 from hashlib import sha1
 
 import geopandas as gpd
@@ -215,7 +216,10 @@ dead_ends = ends.loc[ends.groupby("group")["nearby"].idxmin(), ["geometry"]]
 print(f"\n{len(dead_ends)} dead ends")
 
 # 9. Export every gap, with an ID, for the website
-road_names = ox.graph_to_gdfs(roads, nodes=False)[["name", "geometry"]].explode("name").dropna()
+road_names = ox.graph_to_gdfs(roads, nodes=False)[["name", "geometry"]]
+# Some streets have two names, in a different order each run. Sorting them keeps the results the same.
+road_names["name"] = road_names["name"].map(lambda n: sorted(n) if isinstance(n, list) else n)
+road_names = road_names.explode("name").dropna()
 lane_names = local[["name", "geometry"]].dropna()
 
 
@@ -269,6 +273,63 @@ def cross_streets(row):
     return " to ".join(names) if len(names) == 2 else f"near {names[0]}"
 
 
+# How stressful each street is to share with cars, from 1 (calm) to 4 (very stressful).
+# A simple version of "Level of Traffic Stress". Sidewalks don't lower it: needing one is part of the problem.
+# For each street type, smallest first: the speed (mph) and lanes to assume when OSM doesn't say
+ROADS = {"living_street": (15, 1), "residential": (20, 2), "unclassified": (25, 2), "tertiary": (30, 2),
+         "secondary": (30, 3), "primary": (35, 4), "trunk": (45, 4)}
+SIZE = list(ROADS)
+
+
+def as_list(value):
+    return value if isinstance(value, list) else [value]
+
+
+def road_type(highway):
+    """The biggest type of road this is, or None if it's not for cars."""
+    kinds = [h.removesuffix("_link") for h in as_list(highway)]
+    return max((k for k in kinds if k in ROADS), key=SIZE.index, default=None)
+
+
+def biggest(value):
+    """The highest number in an OSM tag, such as 30 in "30 mph", or None."""
+    found = [int(n) for v in as_list(value) if isinstance(v, str) for n in re.findall(r"\d+", v)[:1]]
+    return max(found, default=None)
+
+
+def road_stress(road):
+    usual_mph, usual_lanes = ROADS[road.kind]
+    mph = biggest(road.maxspeed) or usual_mph
+    lanes = biggest(road.lanes) or usual_lanes
+    if mph >= 35 or lanes >= 6 or (mph >= 30 and lanes >= 4):
+        return 4
+    if mph >= 30 or lanes >= 4 or SIZE.index(road.kind) >= SIZE.index("secondary"):
+        return 3
+    if SIZE.index(road.kind) >= SIZE.index("unclassified") or (mph > 20 and lanes >= 3):
+        return 2
+    return 1
+
+
+car_roads = ox.graph_to_gdfs(roads, nodes=False)[["name", "highway", "maxspeed", "lanes", "geometry"]]
+car_roads = car_roads.assign(kind=car_roads["highway"].map(road_type)).dropna(subset="kind")
+car_roads["stress"] = car_roads.apply(road_stress, axis=1)
+NEARBY = {"protection_gap": 0, "missing_link": 18, "dead_end": 45}  # meters from the gap to look for its street
+
+
+def stress(row):
+    """How stressful the worst fifth of a gap's street is, or None if there's no road there."""
+    area = row.geometry.buffer(NEARBY[row.type])
+    near = car_roads.iloc[car_roads.sindex.query(area, predicate="intersects")]
+    near = near.assign(meters=near.intersection(area).length)
+    own = near[near["name"].map(lambda name: row.street in as_list(name)).astype(bool) & (near["meters"] > 3)]
+    if own.empty and row.type == "missing_link":
+        own = near[near["meters"] > 25]
+    if own.empty:
+        return None
+    meters = own.groupby("stress")["meters"].sum()
+    return max(n for n in meters.index if meters.loc[n:].sum() >= meters.sum() / 5)
+
+
 def script_id(row):
     """Same type, street and spot (to about 10 m) gives the same ID on every run."""
     spot = row.geometry.centroid
@@ -286,6 +347,9 @@ export = pd.concat([
     ),
 ], ignore_index=True)[["type", "street", "miles", "status", "geometry"]]
 export.insert(2, "cross_streets", export.apply(cross_streets, axis=1))
+export["stress"] = export.apply(stress, axis=1).astype("Int64")
+print("\nGaps by stress")
+print(export["stress"].value_counts(dropna=False).sort_index().to_string())
 export = export.to_crs(4326)
 export.insert(0, "script_id", export.apply(script_id, axis=1))
 export.insert(1, "city", CITY)
