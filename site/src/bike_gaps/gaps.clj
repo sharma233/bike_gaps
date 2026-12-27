@@ -22,6 +22,7 @@
 (defn by-id [id]
   (first (filter #(= id (:script_id %)) @all)))
 
-(defn top [n type]
+(defn top
   "Returns n gaps of type"
+  [n type]
   (take n (of-type type)))

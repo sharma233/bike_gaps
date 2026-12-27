@@ -36,14 +36,14 @@
   (when cross_streets
     (str/replace cross_streets #"\w+" #(get short-words % %))))
 
-(defn- gap-row [{:keys [script_id street type] :as gap}]
+(defn- gap-row [{:keys [script_id street] :as gap}]
   [:li
    [:button.gap {:data-gap script_id
                  :hx-get (str "/gaps/" script_id)
                  :hx-target "#panel"}
     (dot gap)
     [:span.street street [:small (where gap)]]
-    [:span.length (or (length gap) (get-in info [type :one]))]]])
+    [:span.length (length gap)]]])
 
 (defn- filter-button [type label selected]
   [:button {:data-filter (or type "")
@@ -52,15 +52,39 @@
             :hx-target "#gaps"}
    label " " [:span.count (count (gaps/of-type type))]])
 
+(def group-size 10)
+
+(defn more-gaps
+  "The gaps of one type that its group leaves out at first."
+  [type]
+  (map gap-row (drop group-size (gaps/of-type type))))
+
+(defn- group
+  "Heading and first few gaps of one type. Clicking \"Show all\" swaps that row for the rest."
+  [[type {:keys [many]}]]
+  (let [total (count (gaps/of-type type))]
+    [:section
+     [:h2 many]
+     [:ol
+      (map gap-row (gaps/top group-size type))
+      (when (> total group-size)
+        [:li [:button.more {:hx-get (str "/more/" type)
+                            :hx-target "closest li"
+                            :hx-swap "outerHTML"}
+              "Show all " total]])]]))
+
 (defn gap-list
-  "Filter buttons and the matching gaps. htmx swaps this in when a filter is clicked."
+  "Filter buttons, then every gap of the selected type, or a group for each type if none is.
+  htmx swaps this in when a filter is clicked."
   [selected]
   (list
    [:div.filters
     (filter-button nil "All" selected)
     (for [[type {:keys [many]}] types]
       (filter-button type many selected))]
-   [:ol (map gap-row (gaps/of-type selected))]))
+   (if selected
+     [:ol (map gap-row (gaps/of-type selected))]
+     (map group types))))
 
 (defn panel [{:keys [street type status] :as gap}]
   (list

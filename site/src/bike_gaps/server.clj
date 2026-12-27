@@ -19,6 +19,11 @@
     (html (views/fragment (views/panel found)))
     {:status 404 :headers {"Content-Type" "text/plain"} :body "No such gap"}))
 
+(defn- more [{{:keys [type]} :path-params}]
+  (if (views/info type)
+    (html (views/fragment (views/more-gaps type)))
+    {:status 404 :headers {"Content-Type" "text/plain"} :body "No such type"}))
+
 (defn- geojson [file]
   (fn [_]
     {:status 200
@@ -31,6 +36,7 @@
     [["/" {:get home}]
      ["/gaps" {:get gap-list}]
      ["/gaps/:id" {:get gap}]
+     ["/more/:type" {:get more}]
      ["/gaps.geojson" {:get (geojson gaps/file)}]
      ["/lanes.geojson" {:get (geojson gaps/lanes-file)}]
      ["/assets/*" (ring/create-resource-handler)]])
