@@ -23,3 +23,7 @@ scratch.py
 
 # Clojure
 .cpcache/
+
+# On the server
+.env
+/data/
