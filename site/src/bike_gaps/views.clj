@@ -42,7 +42,7 @@
 (defn- gap-row [{:keys [id street] :as gap}]
   [:li
    [:button.gap {:data-gap id
-                 :hx-get (str "/gaps/" id)
+                 :hx-get (str "/panel/" id)
                  :hx-target "#panel"}
     (dot gap)
     [:span.street street [:small (where gap)]]
@@ -105,7 +105,9 @@
 (defn fragment [content]
   (str (h/html content)))
 
-(defn home []
+(defn- page
+  "A whole HTML page. The title and description also show in link previews."
+  [title description & body]
   (str
    (h/html
     {:mode :html}
@@ -114,21 +116,50 @@
      [:head
       [:meta {:charset "utf-8"}]
       [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
-      [:title "Minneapolis bike gaps"]
+      [:title title]
+      [:meta {:name "description" :content description}]
+      [:meta {:property "og:title" :content title}]
+      [:meta {:property "og:description" :content description}]
+      ;; Don't keep copies of old pages: a copied map wouldn't work
+      [:meta {:name "htmx-config" :content "{\"historyCacheSize\": 0}"}]
       [:link {:rel "stylesheet" :href "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css"}]
       [:link {:rel "stylesheet" :href "/assets/site.css"}]
-      [:script {:src "https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js" :defer true}]
-      [:script {:src "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" :defer true}]
-      [:script {:src "/assets/map.js" :defer true}]]
-     [:body
-      [:header
-       [:h1 (gaps/total) " gaps in Minneapolis’s bike network"]
-       [:p "Where protection drops away, routes don’t connect, or lanes just stop."]
-       [:p.key "Lanes today:"
-        [:span [:span.line.separated] "separated"]
-        [:span [:span.line.shared-path] "shared path"]
-        [:span [:span.line.painted] "painted"]]]
-      [:div.map-area
-       [:div#map]
-       [:section#panel {:aria-live "polite"}]]
-      [:main#gaps (gap-list nil)]]])))
+      [:script {:src "https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js" :defer true}]]
+     [:body body]])))
+
+(def tagline "Where protection drops away, routes don’t connect, or lanes just stop.")
+
+(defn- site
+  "The header, map and list, with one gap already open if there is one."
+  [open]
+  (list
+   [:header
+    [:h1 (gaps/total) " gaps in Minneapolis’s bike network"]
+    [:p tagline]
+    [:p.key "Lanes today:"
+     [:span [:span.line.separated] "separated"]
+     [:span [:span.line.shared-path] "shared path"]
+     [:span [:span.line.painted] "painted"]]]
+   [:div.map-area
+    [:div#map]
+    [:section#panel {:aria-live "polite" :data-open (:id open)}
+     (when open (panel open))]]
+   [:main#gaps (gap-list nil)]
+   [:script {:src "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" :defer true}]
+   [:script {:src "/assets/map.js" :defer true}]))
+
+(defn home []
+  (page "Minneapolis bike gaps" tagline (site nil)))
+
+(defn gap-page
+  "The site with this gap open. This is the link people share."
+  [{:keys [street type] :as gap}]
+  (let [{:keys [one about]} (info type)
+        place (str/join ", " (remove nil? [street (where gap)]))]
+    (page (str one ": " place " | Minneapolis bike gaps") about (site gap))))
+
+(defn not-found []
+  (page "Gap not found | Minneapolis bike gaps" tagline
+        [:header
+         [:h1 "We couldn’t find that gap"]
+         [:p "The link may be wrong. " [:a {:href "/"} "See all the gaps"]]]))

@@ -58,10 +58,15 @@ map.on("load", async () => {
   map.on("click", (e) => {
     const [hit] = map.queryRenderedFeatures(e.point, { layers: [...layers].reverse() });
     if (!hit) return;
-    htmx.ajax("GET", `/gaps/${hit.properties.id}`, "#panel");
+    htmx.ajax("GET", `/panel/${hit.properties.id}`, "#panel");
     pick(hit.properties.id);
   });
   show(document.querySelector("[data-filter][aria-pressed=true]").dataset.filter);
+  // Someone followed a link to one gap
+  if (panel.dataset.open && !selected) {
+    pick(Number(panel.dataset.open));
+    zoomTo(selected);
+  }
 });
 
 function show(type) {
@@ -78,15 +83,19 @@ function pick(id) {
   selected = id;
 }
 
+function closePanel() {
+  pick(null);
+  panel.replaceChildren();
+  history.replaceState(null, "", "/");
+}
+
 async function zoomTo(id) {
   const gap = (await loaded).features.find((f) => f.properties.id === id);
   const bounds = new maplibregl.LngLatBounds();
   const add = (c) => (typeof c[0] === "number" ? bounds.extend(c) : c.forEach(add));
   add(gap.geometry.coordinates);
-  // On phones the panel sits across the top of the map, so keep the gap below it
-  const phone = map.getContainer().clientWidth < 600;
-  const padding = phone ? { top: panel.offsetHeight + 30, bottom: 60, left: 40, right: 40 } : 60;
-  map.fitBounds(bounds, { padding, maxZoom: 16 });
+  // The bottom leaves room for the map credit
+  map.fitBounds(bounds, { padding: { top: 40, bottom: 60, left: 40, right: 40 }, maxZoom: 16 });
 }
 
 panel.addEventListener("htmx:afterSwap", () => {
@@ -98,6 +107,6 @@ document.addEventListener("click", (e) => {
   const row = e.target.closest("[data-gap]");
   const filter = e.target.closest("[data-filter]");
   if (row) { zoomNext = Number(row.dataset.gap); pick(zoomNext); }
-  if (filter) { show(filter.dataset.filter); pick(null); panel.replaceChildren(); }
-  if (e.target.closest(".close")) { pick(null); panel.replaceChildren(); }
+  if (filter) { show(filter.dataset.filter); closePanel(); }
+  if (e.target.closest(".close")) closePanel();
 });

@@ -14,9 +14,20 @@
   (let [type (get query-params "type")]
     (html (views/fragment (views/gap-list (when (views/info type) type))))))
 
-(defn- gap [{{:keys [id]} :path-params}]
-  (if-let [found (some-> (parse-long id) gaps/by-id)]
-    (html (views/fragment (views/panel found)))
+(defn- find-gap [{{:keys [id]} :path-params}]
+  (some-> (parse-long id) gaps/by-id))
+
+(defn- gap-page [request]
+  (if-let [gap (find-gap request)]
+    (html (views/gap-page gap))
+    (assoc (html (views/not-found)) :status 404)))
+
+(defn- panel
+  "One gap's details, for htmx. The extra header has htmx put the gap's own link in the address bar."
+  [request]
+  (if-let [gap (find-gap request)]
+    (assoc-in (html (views/fragment (views/panel gap)))
+              [:headers "HX-Replace-Url"] (str "/gap/" (:id gap)))
     {:status 404 :headers {"Content-Type" "text/plain"} :body "No such gap"}))
 
 (defn- more [{{:keys [type]} :path-params}]
@@ -36,7 +47,8 @@
    (ring/router
     [["/" {:get home}]
      ["/gaps" {:get gap-list}]
-     ["/gaps/:id" {:get gap}]
+     ["/gap/:id" {:get gap-page}]
+     ["/panel/:id" {:get panel}]
      ["/more/:type" {:get more}]
      ["/gaps.geojson" {:get gap-shapes}]
      ["/lanes.geojson" {:get lanes}]
