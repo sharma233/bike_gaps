@@ -15,6 +15,9 @@
 **Missing link:** a route along real streets, up to 0.6 miles, that joins two separate parts of the network.
 Parts under 0.1 miles end to end are ignored. On the map, blue has no bike lane, purple has a shared lane only, and gray needs checking.
 
+**Short break:** two dead ends on the same street, up to 210 m apart, that face each other.
+It replaces both dead ends. If a missing link already joins them, that's used instead.
+
 **Dead end:** a route over 0.2 miles whose end is more than 150 m past its last crossing, and isn't inside a protection gap.
 Separated paths have more short stubs, so they also have to pass at 250 m. Using 250 m for painted lanes removes real dead ends.
 
@@ -45,7 +48,9 @@ It's a simple version of Level of Traffic Stress, which bike planners use:
 | Grand Ave S, Lake to 31st | Shared path, no dead ends |
 | Midtown Greenway | Separated |
 | Cedar Ave S, 40th to 42nd | Not a missing link |
-| 42nd Ave N, Upton to Sheridan | Two dead ends facing each other. It isn't a missing link, because both ends already connect another way |
+| 42nd Ave N, Upton to Sheridan | A short break. It isn't a missing link, because both ends already connect another way |
+| E 46th St over I-35W | A short break |
+| South 4th St, near 21st Ave S | Two dead ends, not a short break: they're side by side, not facing |
 
 # Keeping gaps the same between runs
 The map data changes, so each new run has to be matched to the gaps already in the database. That way links and riders' answers stay with

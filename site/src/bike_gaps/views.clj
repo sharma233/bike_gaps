@@ -16,6 +16,10 @@
                     :about "Joining these streets would connect two separate parts of the bike network."
                     :question "Is a bike lane missing here?"
                     :intro "Two parts of the bike network that are not connected."}]
+   ["short_break" {:one "Short break" :many "Short breaks"
+                   :about "The bike lane stops here, then starts again further along the same street."
+                   :question "Is there really a break in the bike lane here?"
+                   :intro "A bike lane stops, then carries on further along the same street."}]
    ["dead_end" {:one "Dead end" :many "Dead ends"
                 :about "A bike route stops here without connecting to another one."
                 :question "Does the bike route really stop here?"

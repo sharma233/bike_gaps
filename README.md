@@ -7,6 +7,7 @@ Finds the places where Minneapolis's bike network lets riders down, shows them o
 It looks for three kinds of gap:
 - **Protection gaps:** separated paths meet a street, but along it there's only a painted lane.
 - **Missing links:** a short stretch of street would join two separate parts of the network.
+- **Short breaks:** a bike lane stops, then carries on further along the same street.
 - **Dead ends:** a bike route stops without connecting to another one.
 
 The gaps come from OpenStreetMap data and a set of rules, so some will be wrong. That's what the riders' answers are for.

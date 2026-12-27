@@ -11,7 +11,7 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
 
 const panel = document.getElementById("panel");
-const layers = ["protection_gap", "missing_link", "dead_end"];
+const layers = ["protection_gap", "missing_link", "short_break", "dead_end"];
 const loaded = fetch("/gaps.geojson").then((r) => r.json());
 let selected = null;
 let openedFrom = null;  // the list row that opened the panel
@@ -43,6 +43,11 @@ map.on("load", async () => {
       "line-color": ["match", ["get", "status"], "no bike lane", BLUE, "shared lane only", PURPLE, GRAY],
       "line-width": picked(10, 6),
     },
+  });
+  map.addLayer({
+    id: "short_break", type: "line", source: "gaps", filter: only("short_break"),
+    layout: { "line-cap": "round" },
+    paint: { "line-color": BLACK, "line-width": picked(10, 6) },
   });
   map.addLayer({
     id: "dead_end", type: "circle", source: "gaps", filter: only("dead_end"),

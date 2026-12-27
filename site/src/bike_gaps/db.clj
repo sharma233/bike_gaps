@@ -6,19 +6,13 @@
 
 (def file (settings/data-file "bike_gaps.db"))
 
-(def tables
-  ["create table if not exists cities (
-      id        integer primary key,
-      name      text not null,
-      slug      text not null unique,
-      last_run  text not null
-    ) strict"
-
-   "create table if not exists gaps (
+(defn- gaps-table [table-name]
+  (str "create table if not exists " table-name " (
       id             integer primary key,  -- permanent: links and feedback use this
       city_id        integer not null references cities (id),
       script_id      text not null,        -- the script's ID, which can change if a gap shifts
-      type           text not null check (type in ('protection_gap', 'missing_link', 'dead_end')),
+      type           text not null
+                     check (type in ('protection_gap', 'missing_link', 'short_break', 'dead_end')),
       status         text,                 -- missing links only
       street         text,
       cross_streets  text,
@@ -28,7 +22,17 @@
       active         integer not null default 1 check (active in (0, 1)),
       last_seen      text not null,
       unique (city_id, script_id)
+    ) strict"))
+
+(def tables
+  ["create table if not exists cities (
+      id        integer primary key,
+      name      text not null,
+      slug      text not null unique,
+      last_run  text not null
     ) strict"
+
+   (gaps-table "gaps")
 
    "create table if not exists reviews (
       id          integer primary key,
@@ -63,10 +67,11 @@
       street      text,                    -- street and location at the time
       location    text not null,
       created_at  text not null
-    ) strict"
+    ) strict"])
 
-   ;; Views are saved queries that you can read like tables
-   "create view if not exists hidden_gaps as
+(def views
+  "Saved queries that you can read like tables."
+  ["create view if not exists hidden_gaps as
       select * from decisions
       where id in (select max(id) from decisions group by gap_id)  -- the latest for each gap
         and action = 'hide'
@@ -90,14 +95,40 @@
 (defn- has-column? [db table column]
   (seq (jdbc/execute! db ["select 1 from pragma_table_info(?) where name = ?" table column])))
 
-(defn create-tables!
-  "Makes any tables and columns that are missing. Leaves what's already there alone."
+(defn- knows-short-breaks? [db]
+  (seq (jdbc/execute! db ["select 1 from sqlite_master where name = 'gaps' and sql like '%short_break%'"])))
+
+(defn- rebuild-gaps!
+  "SQLite can't change which types a table allows, so this copies every gap into a new table
+  and swaps it in. Either all of it happens or none of it does."
   [db]
-  (doseq [table tables]
-    (jdbc/execute! db [table]))
+  (with-open [connection (jdbc/get-connection db)]
+    ;; Other tables point at gaps, so SQLite wouldn't let us remove the old one with this on
+    (jdbc/execute! connection ["pragma foreign_keys = off"])
+    (jdbc/with-transaction [tx connection]
+      (let [columns "id, city_id, script_id, type, status, street, cross_streets, miles, stress, shape, active, last_seen"]
+        (doseq [step ["drop view shown_gaps"
+                      "drop view hidden_gaps"
+                      (gaps-table "new_gaps")
+                      (str "insert into new_gaps (" columns ") select " columns " from gaps")
+                      "drop table gaps"
+                      "alter table new_gaps rename to gaps"]]
+          (jdbc/execute! tx [step])))
+      (doseq [view views]
+        (jdbc/execute! tx [view]))
+      (when (seq (jdbc/execute! tx ["pragma foreign_key_check"]))
+        (throw (ex-info "Some answers or decisions lost their gap, so nothing was changed." {}))))))
+
+(defn create-tables!
+  "Makes any tables and columns that are missing, and updates old ones. Keeps what's in them."
+  [db]
+  (doseq [sql (concat tables views)]
+    (jdbc/execute! db [sql]))
   (doseq [{:keys [table column type]} newer-columns]
     (when-not (has-column? db table column)
-      (jdbc/execute! db [(str "alter table " table " add column " column " " type)]))))
+      (jdbc/execute! db [(str "alter table " table " add column " column " " type)])))
+  (when-not (knows-short-breaks? db)
+    (rebuild-gaps! db)))
 
 (def database (delay (connect file)))
 

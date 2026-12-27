@@ -103,3 +103,29 @@
     (.setLastModified file (.toEpochMilli (java.time.Instant/parse "2026-01-02T00:00:00Z")))
     (import/save! db file)
     (is (= [{:stress 3}] (jdbc/execute! db ["select stress from gaps"] import/plain)))))
+
+(deftest old-databases-learn-about-short-breaks
+  (let [db (db/connect (str (temp-file ".db")))
+        everything (fn [] (for [table ["cities" "gaps" "responses" "decisions" "reviews" "hidden_gaps"]]
+                            (jdbc/execute! db [(str "select * from " table)] import/plain)))]
+    (doseq [sql (concat ["create table gaps (id integer primary key, city_id integer not null references cities (id),
+                            script_id text not null, type text not null check (type in ('protection_gap', 'dead_end')),
+                            status text, street text, cross_streets text, miles real, shape text not null,
+                            active integer not null default 1, last_seen text not null, stress integer,
+                            unique (city_id, script_id)) strict"]
+                        db/tables db/views
+                        ["insert into cities values (1, 'Minneapolis', 'minneapolis', '2026-01-01T00:00:00Z')"
+                         "insert into gaps (id, city_id, script_id, type, street, shape, last_seen, stress)
+                          values (7, 1, 'a', 'dead_end', 'Oak', '{\"type\": \"Point\", \"coordinates\": [-93.27, 44.90]}', '', 3)"
+                         "insert into responses (gap_id, visitor, answer, comment, location, data_version, created_at)
+                          values (7, 'v', 'yes', 'Scary', '', '', '')"
+                         "insert into decisions (gap_id, action, location, created_at) values (7, 'hide', '', '')"
+                         "insert into reviews (gap_id, reason, created_at) values (7, 'Check', '')"])]
+      (jdbc/execute! db [sql]))
+    (let [before (everything)]
+      (dotimes [_ 2] (db/create-tables! db))
+      (is (= before (everything)) "nothing lost or changed"))
+    (is (thrown? java.sql.SQLException (jdbc/execute! db ["delete from gaps"])) "answers still protect their gap")
+    (import/save! db (export 2 ["b" "short_break" "Oak" 44.90 44.901]))
+    (is (= [[7 "Oak" 0] [8 "Oak" 1]] (map (juxt :id :street :active) (rows db))))
+    (is (= [7 8] (reviews db)) "asks whether the old feedback still matters")))

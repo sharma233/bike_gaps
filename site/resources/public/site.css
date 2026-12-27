@@ -79,6 +79,7 @@ blockquote { margin: 6px 0; padding: 6px 10px; border-left: 3px solid var(--line
 .missing_link { background: #2563eb; }
 .missing_link.shared { background: #8b2fc9; }
 .missing_link.unsure { background: #6b7280; }
+.short_break { height: 4px; border-radius: 2px; vertical-align: middle; background: #111827; }
 .dead_end { background: #111827; }
 
 @media (min-width: 800px) {
