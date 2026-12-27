@@ -231,11 +231,14 @@
       [:meta {:name "description" :content description}]
       [:meta {:property "og:title" :content title}]
       [:meta {:property "og:description" :content description}]
-      ;; Don't keep copies of old pages: a copied map wouldn't work
-      [:meta {:name "htmx-config" :content "{\"historyCacheSize\": 0}"}]
-      [:link {:rel "stylesheet" :href "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css"}]
+      [:meta {:name "htmx-config"
+              :content (json/write-str {:historyCacheSize 0  ; a copy of an old page wouldn't have a working map
+                                        :allowEval false     ; our security rules block these two anyway
+                                        :includeIndicatorStyles false})}]
+      [:link {:rel "stylesheet" :href "/assets/vendor/maplibre-gl-5.24.2.css"}]
+      [:link {:rel "icon" :href "/assets/icon.svg"}]
       [:link {:rel "stylesheet" :href "/assets/site.css"}]
-      [:script {:src "https://unpkg.com/htmx.org@2.0.11/dist/htmx.min.js" :defer true}]]
+      [:script {:src "/assets/vendor/htmx-2.0.11.min.js" :defer true}]]
      [:body body]])))
 
 (def tagline "Where protection drops away, routes don’t connect, or lanes just stop.")
@@ -257,7 +260,7 @@
      (when open (panel open))]]
    [:main#gaps (gap-list nil)]
    [:div#problem {:role "alert"}]
-   [:script {:src "https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" :defer true}]
+   [:script {:src "/assets/vendor/maplibre-gl-5.24.2.js" :defer true}]
    [:script {:src "/assets/map.js" :defer true}]))
 
 (defn home []

@@ -2,9 +2,10 @@
   "Reads gaps from the database."
   (:require [bike-gaps.db :refer [query]]
             [bike-gaps.matching :as matching]
+            [bike-gaps.settings :as settings]
             [clojure.data.json :as json]))
 
-(def lanes-file "../minneapolis_lanes.geojson")
+(def lanes-file (settings/data-file "minneapolis_lanes.geojson"))
 
 (defn total
   "How many gaps there are, in all or of one type."

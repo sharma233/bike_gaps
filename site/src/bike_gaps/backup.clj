@@ -2,10 +2,11 @@
   "Dated copies of the database. clojure -M:backup makes one, and so does saving an import.
   To restore: stop the site, then copy a backup over bike_gaps.db."
   (:require [bike-gaps.db :as db]
+            [bike-gaps.settings :as settings]
             [clojure.java.io :as io]
             [next.jdbc :as jdbc]))
 
-(def folder "../backups")
+(def folder (settings/data-file "backups"))
 (def how-many 30)
 
 (defn- backups

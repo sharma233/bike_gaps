@@ -11,8 +11,10 @@
             [reitit.ring :as ring]
             [ring.adapter.jetty :as jetty]
             [ring.middleware.cookies :refer [wrap-cookies]]
+            [ring.middleware.not-modified :refer [wrap-not-modified]]
             [ring.middleware.params :refer [wrap-params]]
-            [ring.middleware.session :refer [wrap-session]]))
+            [ring.middleware.session :refer [wrap-session]]
+            [ring.util.response :as response]))
 
 (defn- html [body]
   {:status 200
@@ -181,12 +183,49 @@
     (html (views/fragment (views/more-gaps type)))
     {:status 404 :headers {"Content-Type" "text/plain"} :body "No such type"}))
 
-(defn- geojson [body]
-  {:status 200 :headers {"Content-Type" "application/geo+json"} :body body})
+(defn- geojson [response]
+  (update response :headers assoc
+          "Content-Type" "application/geo+json"
+          "Cache-Control" "no-cache"))
 
-(defn- gap-shapes [_] (geojson (gaps/geojson)))
+(defn- gap-shapes [_] (geojson (response/response (gaps/geojson))))
 
-(defn- lanes [_] (geojson (java.io.File. gaps/lanes-file)))
+(defn- lanes [_]
+  (if-let [file (response/file-response gaps/lanes-file)]
+    (geojson file)
+    {:status 404 :headers {"Content-Type" "text/plain"} :body "No lanes yet"}))
+
+;; Files
+
+(defn- wrap-caching
+  "Files in vendor have their version in their name, so browsers can keep them for a year.
+  Ours can change any time, so no-cache has browsers check for a newer one each time."
+  [handler]
+  (fn [request]
+    (some-> (handler request)
+            (assoc-in [:headers "Cache-Control"]
+                      (if (str/starts-with? (:uri request) "/assets/vendor/")
+                        "public, max-age=31536000, immutable"
+                        "no-cache")))))
+
+(def ^:private assets
+  (-> (ring/create-resource-handler) wrap-caching wrap-not-modified))
+
+(def ^:private security-headers
+  "Tells browsers to only run our own scripts, and only load map data from us and OpenFreeMap.
+  Even if someone got a script into a page, it wouldn't run."
+  {"Content-Security-Policy" (str "default-src 'self'; "
+                                  "connect-src 'self' https://tiles.openfreemap.org; "
+                                  "img-src 'self' data: blob:; "
+                                  "worker-src blob:; "       ; MapLibre draws in the background
+                                  "object-src 'none'; base-uri 'none'; form-action 'self'; "
+                                  "frame-ancestors 'none'")  ; other sites can't put ours inside theirs
+   "X-Content-Type-Options" "nosniff"})
+
+(defn- wrap-security [handler]
+  (fn [request]
+    (some-> (handler request)
+            (update :headers #(merge security-headers %)))))
 
 (def app
   (ring/ring-handler
@@ -206,15 +245,15 @@
      ["/panel/:id" {:get panel}]
      ["/more/:type" {:get more}]
      ["/gaps.geojson" {:get gap-shapes}]
-     ["/lanes.geojson" {:get lanes}]
-     ["/assets/*" (ring/create-resource-handler)]])
+     ["/lanes.geojson" {:get (wrap-not-modified lanes)}]
+     ["/assets/*" assets]])
    (ring/create-default-handler)
-   {:middleware [limits/wrap-size wrap-params wrap-cookies
+   {:middleware [wrap-security limits/wrap-size wrap-params wrap-cookies
                  [wrap-session {:cookie-name "session"
                                 :cookie-attrs (assoc cookie-rules :max-age (* 60 60 24 30))}]]}))
 
 (defn -main []
   (db/create-tables! @db/database)
-  (println "http://localhost:3000 with" (gaps/total) "gaps."
+  (println (str "http://localhost:" settings/port) "with" (gaps/total) "gaps."
            (if (login/on?) "Log in at /login" "Login is off: set BIKE_GAPS_PASSWORD to turn it on"))
-  (jetty/run-jetty app {:host "127.0.0.1" :port 3000}))
+  (jetty/run-jetty app {:host settings/host :port settings/port}))

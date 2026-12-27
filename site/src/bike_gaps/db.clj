@@ -1,9 +1,10 @@
 (ns bike-gaps.db
   "The SQLite database: where it is and what its tables look like."
-  (:require [next.jdbc :as jdbc]
+  (:require [bike-gaps.settings :as settings]
+            [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]))
 
-(def file "../bike_gaps.db")
+(def file (settings/data-file "bike_gaps.db"))
 
 (def tables
   ["create table if not exists cities (

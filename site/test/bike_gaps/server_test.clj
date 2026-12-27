@@ -1,0 +1,28 @@
+(ns bike-gaps.server-test
+  (:require [bike-gaps.server :as server]
+            [bike-gaps.test-db :refer [with-new-db]]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is use-fixtures]]))
+
+(use-fixtures :each with-new-db)
+
+(defn- fetch [path & [headers]]
+  (server/app {:request-method :get :uri path :headers (or headers {})}))
+
+(deftest pages-only-use-our-own-files
+  (let [{:keys [status headers body]} (fetch "/gap/1")
+        files (map second (re-seq #"(?:src|href)=\"(/assets/[^\"]+)" body))]
+    (is (= 200 status))
+    (is (str/includes? (get headers "Content-Security-Policy") "default-src 'self'"))
+    (is (= 6 (count files)))
+    (is (not (re-find #"(?:src|href)=\"http" body)))
+    (is (= #{200} (set (map (comp :status fetch) files))) "they all exist")))
+
+(deftest browsers-can-keep-files
+  (let [ours (fetch "/assets/map.js")
+        cache #(get-in % [:headers "Cache-Control"])]
+    (is (= "no-cache" (cache ours)))
+    (is (= 304 (:status (fetch "/assets/map.js" {"if-modified-since" (get-in ours [:headers "Last-Modified"])}))) "not sent again")
+    (is (str/includes? (cache (fetch "/assets/vendor/htmx-2.0.11.min.js")) "immutable"))
+    (is (= 404 (:status (fetch "/assets/nope.js"))))
+    (is (not= 200 (:status (fetch "/assets/../bike_gaps/login.clj"))))))

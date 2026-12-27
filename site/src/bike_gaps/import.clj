@@ -4,13 +4,14 @@
   (:require [bike-gaps.backup :as backup]
             [bike-gaps.db :as db]
             [bike-gaps.matching :as matching]
+            [bike-gaps.settings :as settings]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]
             [next.jdbc.sql :as sql]))
 
-(def file "../minneapolis_gaps.geojson")
+(def file (settings/data-file "minneapolis_gaps.geojson"))
 
 (def city {:name "Minneapolis" :slug "minneapolis"})
 
