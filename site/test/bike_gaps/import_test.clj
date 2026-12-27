@@ -43,6 +43,36 @@
     (is (= [[1 "Elm" 1] [2 "Ash" 0] [3 "Ash" 1]] (map (juxt :id :street :active) (rows db))))
     (is (= [1 3] (reviews db)) "one renamed, one changed type")))
 
+(defn- decide! [db action until]
+  (jdbc/execute! db ["insert into decisions (gap_id, action, reason, review_on, location, created_at)
+                      values (1, ?, 'Being rebuilt', ?, '', '')" action until]))
+
+(defn- hidden [db]
+  (jdbc/execute! db ["select gap_id, reason, review_on from hidden_gaps order by gap_id"] import/plain))
+
+(defn- split!
+  "Saves one gap, makes these decisions about it, then saves an export where it's in two pieces."
+  [& decisions]
+  (let [db (new-db)]
+    (import/save! db (export 1 ["a" "protection_gap" "Oak" 44.90 44.95]))
+    (doseq [[action until] decisions] (decide! db action until))
+    (import/save! db (export 2 ["long" "protection_gap" "Oak" 44.92 44.95] ["short" "protection_gap" "Oak" 44.90 44.91]))
+    (is (= [[1 "long"] [2 "short"]] (map (juxt :id :script_id) (rows db))) "the longest piece keeps the ID")
+    db))
+
+(deftest pieces-of-a-hidden-gap-start-hidden
+  (let [db (split! ["hide" "2999-01-01"])]
+    (is (= [{:gap_id 1 :reason "Being rebuilt" :review_on "2999-01-01"}
+            {:gap_id 2 :reason "Being rebuilt" :review_on "2999-01-01"}] (hidden db)))
+    (is (= [2] (reviews db)) "and I'm asked about it"))
+  (is (= [1 2] (map :gap_id (hidden (split! ["hide" nil])))) "with no end date"))
+
+(deftest pieces-of-other-gaps-show
+  (doseq [decisions [[] [["hide" nil] ["show" nil]] [["hide" "2020-01-01"]]]]
+    (let [db (apply split! decisions)]
+      (is (empty? (hidden db)) (str "after " decisions))
+      (is (empty? (reviews db)) (str "after " decisions)))))
+
 (deftest only-newer-exports
   (let [db (new-db)
         file (export 2 ["a" "protection_gap" "Oak" 44.90 44.92])]

@@ -3,6 +3,7 @@
   clojure -M:import shows what would change, and clojure -M:import save saves it."
   (:require [bike-gaps.backup :as backup]
             [bike-gaps.db :as db]
+            [bike-gaps.gaps :as gaps]
             [bike-gaps.matching :as matching]
             [bike-gaps.settings :as settings]
             [clojure.data.json :as json]
@@ -39,13 +40,25 @@
   (for [gap (sql/find-by-keys db :gaps {:city_id city-id} plain)]
     (update gap :shape json/read-str :key-fn keyword)))
 
+(defn- hide-decisions
+  "The decision behind each hidden gap, by the gap's ID."
+  [db]
+  (into {} (map (juxt :gap_id identity))
+        (jdbc/execute! db ["select * from hidden_gaps"] plain)))
+
+(defn- mark-split-from-hidden
+  "If a new gap is a piece of one I've hidden, :from-hidden has that decision. Otherwise it's nil."
+  [decisions gap]
+  (assoc gap :from-hidden (get decisions (:id (:split-from gap)))))
+
 (defn changes
   "What this export would change. Refuses one that isn't newer than the last."
   [db file]
   (let [{:keys [id last_run]} (find-city db)]
     (when (and last_run (<= (compare (exported-at file) last_run) 0))
       (throw (ex-info (str "This export isn't newer than the last one loaded (" last_run ").") {})))
-    (matching/compare-gaps (if id (saved-gaps db id) []) (exported-gaps file))))
+    (-> (matching/compare-gaps (if id (saved-gaps db id) []) (exported-gaps file))
+        (update :new #(map (partial mark-split-from-hidden (hide-decisions db)) %)))))
 
 ;; Things for a person to check
 
@@ -57,12 +70,33 @@
        (apply str (interpose ", " (map #(str (:type %) " " (:id %)) replaces)))
        ". Does its old feedback still matter?"))
 
+(defn- split-question [{:keys [split-from]}]
+  (str "This was part of gap " (:id split-from) ", which you've hidden, so it's hidden too. Is that right?"))
+
+(defn- questions
+  "Everything to check about a new gap. Usually nothing."
+  [{:keys [replaces from-hidden] :as gap}]
+  (cond-> []
+    (seq replaces) (conj (replace-question gap))
+    from-hidden (conj (split-question gap))))
+
 ;; Saving
 
 (defn- row [gap city-id run]
   (-> (select-keys gap [:script_id :type :status :street :cross_streets :miles :shape])
       (update :shape json/write-str)
       (assoc :city_id city-id :active 1 :last_seen run)))
+
+(defn- hide-like
+  "A decision to hide a new gap for the same reason, and until the same day, as the one it split from."
+  [{:keys [street from-hidden] :as gap} id]
+  {:gap_id id
+   :action "hide"
+   :reason (:reason from-hidden)
+   :review_on (:review_on from-hidden)
+   :street street
+   :location (gaps/location gap)
+   :created_at (str (java.time.Instant/now))})
 
 (defn save!
   "Saves an export. Either all of it is saved or none of it is. Returns what changed."
@@ -84,9 +118,11 @@
           (sql/update! tx :gaps {:active 0} {:id (:id old)}))
         (doseq [gap new]
           (sql/insert! tx :gaps (row gap city-id run))
-          (when (seq (:replaces gap))
-            (let [saved (first (sql/find-by-keys tx :gaps {:city_id city-id :script_id (:script_id gap)} plain))]
-              (review! (:id saved) (replace-question gap)))))
+          (let [saved (first (sql/find-by-keys tx :gaps {:city_id city-id :script_id (:script_id gap)} plain))]
+            (when (:from-hidden gap)
+              (sql/insert! tx :decisions (hide-like gap (:id saved))))
+            (doseq [question (questions gap)]
+              (review! (:id saved) question))))
         result))))
 
 ;; Running it
@@ -103,8 +139,8 @@
     (println "  Split from" (:id split-from) "-" (describe gap)))
   (doseq [[old _ :as pair] renamed]
     (println "  Check" (:id old) "-" (rename-question pair)))
-  (doseq [gap new :when (seq (:replaces gap))]
-    (println "  Check" (describe gap) "-" (replace-question gap))))
+  (doseq [gap new, question (questions gap)]
+    (println "  Check" (describe gap) "-" question)))
 
 (defn -main [& [command]]
   (let [db (db/connect db/file)]
