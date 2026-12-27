@@ -4,12 +4,13 @@
 
 import re
 from hashlib import sha1
+from itertools import combinations
 
 import geopandas as gpd
 import networkx as nx
 import osmnx as ox
 import pandas as pd
-from shapely import Point, get_coordinates, shortest_line
+from shapely import LineString, Point, get_coordinates, shortest_line
 
 PLACE = "Minneapolis, Minnesota, USA"
 CITY = "minneapolis"  # goes in every script_id
@@ -22,6 +23,7 @@ EDGE = 1000             # meters to look past the city limits
 MIN_APART = 150         # meters between two separated connections on a painted street
 MIN_DEAD_END = 150      # meters a route must run before its end counts as a dead end
 MIN_DEAD_END_PATH = 250  # same, but for separated paths, which have more short stubs
+MAX_BREAK = 210         # meters between two dead ends that are really one short break
 MIN_ISLAND_MILES = 0.1  # ignore islands shorter than this, end to end
 MAX_LINK_MILES = 0.6    # ignore missing links longer than this
 MAX_ROUTE_METERS = 5000  # give up on street routes longer than this
@@ -273,6 +275,35 @@ def cross_streets(row):
     return " to ".join(names) if len(names) == 2 else f"near {names[0]}"
 
 
+# Short breaks: a route stops, then carries on in the same direction along the same street
+dead_ends["street"] = [street_name(g, lane_names) or nearest_street(g) for g in dead_ends.geometry]
+
+
+def faces(a, b):
+    """True if the route at a comes from the opposite direction to b, so b is straight ahead."""
+    ending = local.geometry.iloc[local.sindex.query(a.buffer(1), predicate="intersects")]  # not other lanes nearby
+    lane = ending.intersection(a.buffer(60)).union_all().centroid
+    back, ahead = (lane.x - a.x, lane.y - a.y), (b.x - a.x, b.y - a.y)
+    dot = back[0] * ahead[0] + back[1] * ahead[1]
+    return dot < -0.8 * lane.distance(a) * b.distance(a)
+
+
+found = []
+for i, j in combinations(dead_ends.index, 2):
+    a, b = dead_ends.geometry[i], dead_ends.geometry[j]
+    if a.distance(b) <= MAX_BREAK and core(dead_ends["street"][i]) == core(dead_ends["street"][j]):
+        if faces(a, b) and faces(b, a):
+            # A missing link may already cover it, which leaves nothing to add
+            linked = ((links.distance(a) < 30) & (links.distance(b) < 30)).any()
+            found.append({"ends": (i, j), "street": min(dead_ends["street"][i], dead_ends["street"][j]),
+                          "linked": linked, "geometry": LineString([a, b])})
+breaks = gpd.GeoDataFrame(found, columns=["ends", "street", "linked", "geometry"], crs=local.crs)
+breaks["miles"] = (breaks.length / METERS_PER_MILE).round(2)
+print(f"\n{len(breaks)} short breaks")
+print(breaks.assign(meters=breaks.length.round())[["street", "meters", "linked"]].to_string(index=False))
+dead_ends = dead_ends.drop(index=breaks["ends"].explode().unique())
+breaks = breaks[~breaks["linked"].astype(bool)]
+
 # How stressful each street is to share with cars, from 1 (calm) to 4 (very stressful).
 # A simple version of "Level of Traffic Stress". Sidewalks don't lower it: needing one is part of the problem.
 # For each street type, smallest first: the speed (mph) and lanes to assume when OSM doesn't say
@@ -313,7 +344,7 @@ def road_stress(road):
 car_roads = ox.graph_to_gdfs(roads, nodes=False)[["name", "highway", "maxspeed", "lanes", "geometry"]]
 car_roads = car_roads.assign(kind=car_roads["highway"].map(road_type)).dropna(subset="kind")
 car_roads["stress"] = car_roads.apply(road_stress, axis=1)
-NEARBY = {"protection_gap": 0, "missing_link": 18, "dead_end": 45}  # meters from the gap to look for its street
+NEARBY = {"protection_gap": 0, "missing_link": 18, "short_break": 18, "dead_end": 45}  # meters from the gap to look for its street
 
 
 def stress(row):
@@ -342,9 +373,8 @@ export = pd.concat([
     links.rename(columns={"street_miles": "miles"}).assign(
         type="missing_link", street=[street_name(g, road_names) for g in links.geometry]
     ),
-    dead_ends.assign(
-        type="dead_end", street=[street_name(g, lane_names) or nearest_street(g) for g in dead_ends.geometry]
-    ),
+    breaks.assign(type="short_break"),
+    dead_ends.assign(type="dead_end"),
 ], ignore_index=True)[["type", "street", "miles", "status", "geometry"]]
 export.insert(2, "cross_streets", export.apply(cross_streets, axis=1))
 export["stress"] = export.apply(stress, axis=1).astype("Int64")
@@ -360,7 +390,7 @@ print(f"\nSaved {len(export)} gaps to {EXPORT}")
 # 10. Map
 #    green = separated, turquoise = shared with walkers, orange = painted, red = protection gap
 #    missing links: blue = no bike lane, purple = shared lane only, gray = needs checking
-#    black dot = dead end
+#    black line = short break, black dot = dead end
 shared = (
     (lanes["kind"] == "separated")
     & (lanes["foot"] == "designated")
@@ -386,6 +416,8 @@ links.explore(
     legend=False,
     style_kwds={"weight": 5},
 )
+if len(breaks):
+    breaks.drop(columns="ends").explore(m=m, color="black", style_kwds={"weight": 6})
 if len(dead_ends):
     dead_ends.explore(m=m, color="black", marker_kwds={"radius": 5})
 m.save(OUTPUT)
