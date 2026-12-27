@@ -195,8 +195,13 @@
     (geojson file)
     {:status 404 :headers {"Content-Type" "text/plain"} :body "No lanes yet"}))
 
-;; Files
+(defn- health [_]
+  (let [n (gaps/total)]
+    {:status (if (<= n 0) 503 200)
+     :headers {"Content-Type" "text/plain"}
+     :body (if (<= n 0) "Error" (str n " gaps"))}))
 
+;; Files
 (defn- wrap-caching
   "Files in vendor have their version in their name, so browsers can keep them for a year.
   Ours can change any time, so no-cache has browsers check for a newer one each time."
@@ -243,6 +248,7 @@
      ["/login" {:get login-page :post log-in}]
      ["/logout" {:post log-out}]
      ["/panel/:id" {:get panel}]
+     ["/health" {:get health}]
      ["/more/:type" {:get more}]
      ["/gaps.geojson" {:get gap-shapes}]
      ["/lanes.geojson" {:get (wrap-not-modified lanes)}]

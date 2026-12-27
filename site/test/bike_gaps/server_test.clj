@@ -1,5 +1,6 @@
 (ns bike-gaps.server-test
-  (:require [bike-gaps.server :as server]
+  (:require [bike-gaps.gaps :as gaps]
+            [bike-gaps.server :as server]
             [bike-gaps.test-db :refer [with-new-db]]
             [clojure.string :as str]
             [clojure.test :refer [deftest is use-fixtures]]))
@@ -26,3 +27,12 @@
     (is (str/includes? (cache (fetch "/assets/vendor/htmx-2.0.11.min.js")) "immutable"))
     (is (= 404 (:status (fetch "/assets/nope.js"))))
     (is (not= 200 (:status (fetch "/assets/../bike_gaps/login.clj"))))))
+
+(deftest health-check
+  (let [{:keys [status body]} (fetch "/health")]
+    (is (= 200 status))
+    (is (= "2 gaps" body)))
+  (with-redefs [gaps/total (fn [] 0)]
+    (let [{:keys [status body]} (fetch "/health")]
+      (is (= 503 status))
+      (is (= "Error" body)))))
