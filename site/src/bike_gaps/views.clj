@@ -1,6 +1,7 @@
 (ns bike-gaps.views
   (:require [bike-gaps.feedback :as feedback]
             [bike-gaps.gaps :as gaps]
+            [bike-gaps.reviews :as reviews]
             [clojure.data.json :as json]
             [clojure.string :as str]
             [hiccup2.core :as h]))
@@ -293,6 +294,7 @@
             [:h1 "You’re logged in"]
             [:p "Open any gap to hide it. " [:a {:href "/"} "See all the gaps"]]
             [:p [:a {:href "/comments"} "Check comments"] " (" (count (feedback/comments "waiting")) " waiting)"]
+            [:p [:a {:href "/reviews"} "Answer questions about gaps"] " (" (count (reviews/waiting)) " waiting)"]
             [:button "Log out"]]
            [:form {:method "post" :action "/login"}
             [:h1 "Log in"]
@@ -335,3 +337,27 @@
          [:h1 "Comments"]
          [:p [:a {:href "/"} "See all the gaps"]]
          (comment-lists)]))
+
+(defn- review-row [{:keys [id gap_id street type reason created_at shown]}]
+  [:li
+   [:a {:href (str "/gap/" gap_id)} street] " · " (get-in info [type :one])
+   [:blockquote reason]
+   [:p "Asked on " (readable-date created_at) ". " (if (= 1 shown) "On the site now." "Not on the site now.")]
+   [:button {:hx-post (str "/reviews/" id "/done")
+             :hx-target "#reviews"
+             :hx-swap "outerHTML"}
+    "Done"]])
+
+(defn review-list []
+  (let [waiting (reviews/waiting)]
+    [:div#reviews
+     (if (seq waiting)
+       [:ol (map review-row waiting)]
+       [:p "Nothing to check."])]))
+
+(defn reviews-page []
+  (page "Questions | Minneapolis bike gaps" tagline
+        [:div.moderate
+         [:h1 "Questions about gaps"]
+         [:p "To hide a gap or show it again, open it. Then tap Done here. " [:a {:href "/"} "See all the gaps"]]
+         (review-list)]))

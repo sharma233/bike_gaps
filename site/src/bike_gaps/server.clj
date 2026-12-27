@@ -5,6 +5,7 @@
             [bike-gaps.gaps :as gaps]
             [bike-gaps.limits :as limits]
             [bike-gaps.login :as login]
+            [bike-gaps.reviews :as reviews]
             [bike-gaps.settings :as settings]
             [bike-gaps.views :as views]
             [clojure.string :as str]
@@ -165,6 +166,15 @@
         (do (feedback/moderate! id (get form-params "version") status)
             (html (views/fragment (views/comment-lists)))))))
 
+(defn- reviews-page [request]
+  (if (admin? request) (html (views/reviews-page)) (go "/login")))
+
+(defn- finish-review [{{:keys [id]} :path-params :as request}]
+  (let [id (parse-long id)]
+    (or (refuse-admin request id)
+        (do (reviews/done! id)
+            (html (views/fragment (views/review-list)))))))
+
 (defn- log-in [{:keys [form-params] :as request}]
   (cond
     (not (limits/allow? :login (limits/address request)))
@@ -243,6 +253,8 @@
      ["/gap/:id/comment" {:post (limited :comment add-comment)}]
      ["/comments" {:get comments-page}]
      ["/comments/:id/:status" {:post moderate}]
+     ["/reviews" {:get reviews-page}]
+     ["/reviews/:id/done" {:post finish-review}]
      ["/gap/:id/hide" {:post hide}]
      ["/gap/:id/show" {:post show}]
      ["/login" {:get login-page :post log-in}]

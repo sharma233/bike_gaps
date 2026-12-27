@@ -4,6 +4,7 @@
             [bike-gaps.feedback :as feedback]
             [bike-gaps.gaps :as gaps]
             [bike-gaps.login :as login]
+            [bike-gaps.reviews :as reviews]
             [bike-gaps.server :as server]
             [bike-gaps.test-db :refer [oak with-new-db]]
             [clojure.string :as str]
@@ -85,6 +86,21 @@
           (is (not (str/includes? body "<script>"))))
         (is (empty? (waiting)))))
     (is (= 303 (:status (server/app {:request-method :get :uri "/comments" :headers {}}))))))
+
+(deftest answering-the-imports-questions
+  (with-redefs [login/password "right"]
+    (doseq [[gap-id reason] [[1 "Is <b>Oak</b> right?"] [2 "Is Elm right?"]]]
+      (db/query "insert into reviews (gap_id, reason, created_at) values (?, ?, '2026-01-01')" gap-id reason))
+    (decisions/hide! oak "x" nil)
+    (is (= [["Oak" 0] ["Elm" 1]] (map (juxt :street :shown) (reviews/waiting))))
+    (is (= 303 (:status (server/app {:request-method :get :uri "/reviews" :headers {}}))))
+    (is (= 403 (:status (post "/reviews/1/done" nil ""))) "only me")
+    (let [me (cookie (post "/login" nil "password=right"))
+          page (:body (server/app {:request-method :get :uri "/reviews" :headers {"cookie" me}}))]
+      (is (str/includes? page "Is &lt;b&gt;Oak&lt;/b&gt; right?"))
+      (is (= 404 (:status (post "/reviews/nope/done" me ""))))
+      (is (= 200 (:status (post "/reviews/1/done" me ""))))
+      (is (= ["Elm"] (map :street (reviews/waiting)))))))
 
 (deftest no-password-means-no-login
   (doseq [unset [nil ""]]
