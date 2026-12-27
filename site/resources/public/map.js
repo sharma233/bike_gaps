@@ -92,8 +92,14 @@ function closePanel() {
 async function zoomTo(id) {
   const gap = (await loaded).features.find((f) => f.properties.id === id);
   const bounds = new maplibregl.LngLatBounds();
+  // A gap that's gone isn't on the map, so the panel says where it was
+  const gone = panel.querySelector("[data-bounds]");
   const add = (c) => (typeof c[0] === "number" ? bounds.extend(c) : c.forEach(add));
-  add(gap.geometry.coordinates);
+  if (gap) add(gap.geometry.coordinates);
+  else if (gone) {
+    const [west, south, east, north] = gone.dataset.bounds.match(/-?[\d.]+/g).map(Number);
+    add([[west, south], [east, north]]);
+  } else return;
   // The bottom leaves room for the map credit
   map.fitBounds(bounds, { padding: { top: 40, bottom: 60, left: 40, right: 40 }, maxZoom: 16 });
 }

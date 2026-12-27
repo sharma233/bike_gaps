@@ -90,17 +90,40 @@
      [:ol (map gap-row (gaps/of-type selected))]
      (map group types))))
 
-(defn panel [{:keys [street type status] :as gap}]
+(defn- current-details [{:keys [type status]}]
   (list
-   [:button.close {:aria-label "Close"} "×"]
-   [:p.kind (dot gap) (get-in info [type :one])]
-   [:h2 street]
-   [:p.where (str/join " · " (remove nil? [(where gap) (length gap)]))]
    [:p (get-in info [type :about])]
    (when status
      [:p.status (if (= status "needs checking")
                   "We still need to check what's there today."
                   (str "Today: " status))])))
+
+(defn- readable-date
+  "Turns 2026-12-26T16:02:26Z into December 26, 2026."
+  [time]
+  (.format (java.time.LocalDate/parse (subs time 0 10))
+           (java.time.format.DateTimeFormatter/ofPattern "MMMM d, yyyy" java.util.Locale/US)))
+
+(def gone-message "This gap is no longer in our data.")
+
+(defn- gone-details
+  "For a gap that's no longer in our data. The bounds tell the map where it was."
+  [{:keys [last_seen now-there box]}]
+  (let [{:keys [west south east north]} box]
+    (list
+     [:p {:data-bounds (str [west south east north])}
+      gone-message " We last saw it on " (readable-date last_seen) "."]
+     (when (seq now-there)
+       (list [:p "In the same spot now:"]
+             [:ol (map gap-row now-there)])))))
+
+(defn panel [{:keys [street type active] :as gap}]
+  (list
+   [:button.close {:aria-label "Close"} "×"]
+   [:p.kind (dot gap) (get-in info [type :one])]
+   [:h2 street]
+   [:p.where (str/join " · " (remove nil? [(where gap) (length gap)]))]
+   (if (= 1 active) (current-details gap) (gone-details gap))))
 
 (defn fragment [content]
   (str (h/html content)))
@@ -153,10 +176,10 @@
 
 (defn gap-page
   "The site with this gap open. This is the link people share."
-  [{:keys [street type] :as gap}]
+  [{:keys [street type active] :as gap}]
   (let [{:keys [one about]} (info type)
         place (str/join ", " (remove nil? [street (where gap)]))]
-    (page (str one ": " place " | Minneapolis bike gaps") about (site gap))))
+    (page (str one ": " place " | Minneapolis bike gaps") (if (= 1 active) about gone-message) (site gap))))
 
 (defn not-found []
   (page "Gap not found | Minneapolis bike gaps" tagline

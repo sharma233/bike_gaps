@@ -1,6 +1,7 @@
 (ns bike-gaps.gaps
   "Reads gaps from the database."
   (:require [bike-gaps.db :as db]
+            [bike-gaps.matching :as matching]
             [clojure.data.json :as json]
             [next.jdbc :as jdbc]
             [next.jdbc.result-set :as rs]))
@@ -34,8 +35,26 @@
   [type]
   (top -1 type))  ; to SQLite, a limit of -1 means no limit
 
-(defn by-id [id]
-  (first (query "select * from gaps where id = ?" id)))
+(defn- add-box [gap]
+  (assoc gap :box (matching/box (json/read-str (:shape gap) :key-fn keyword))))
+
+(defn- now-there
+  "Up to 5 current gaps in the same spot as one that's gone, starting with the same street."
+  [gone]
+  (->> (query "select * from gaps where active = 1")
+       (map add-box)
+       (filter #(matching/touching? gone %))
+       (sort-by (fn [gap] [(not= (:street gone) (:street gap))
+                           (- (matching/likeness (:box gone) (:box gap)))]))
+       (take 5)))
+
+(defn by-id
+  "One gap, or nil. If it's no longer in our data, :now-there has the current gaps in its place."
+  [id]
+  (when-let [gap (some-> (first (query "select * from gaps where id = ?" id)) add-box)]
+    (if (= 1 (:active gap))
+      gap
+      (assoc gap :now-there (now-there gap)))))
 
 (defn geojson
   "Every gap as GeoJSON text, for the map."

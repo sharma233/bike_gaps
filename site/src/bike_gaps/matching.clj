@@ -35,13 +35,16 @@
   [a b]
   (/ (shared-area a b) (min (area a) (area b))))
 
-(defn- likeness
+(defn likeness
   "How close two boxes are to being the same box, from 0 to 1. A small piece scores low."
   [a b]
   (let [shared (shared-area a b)]
     (/ shared (- (+ (area a) (area b)) shared))))
 
 ;; Comparing two gaps
+
+(defn touching? [a b]
+  (pos? (shared-area (:box a) (:box b))))
 
 (defn- same-place? [old new]
   (and (= (:type old) (:type new))
@@ -55,7 +58,7 @@
 
 (defn- replaced? [old new]
   (and (not= (:type old) (:type new))
-       (pos? (shared-area (:box old) (:box new)))))
+       (touching? old new)))
 
 ;; Comparing two lists of gaps
 
