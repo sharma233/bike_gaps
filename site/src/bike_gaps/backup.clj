@@ -1,6 +1,6 @@
 (ns bike-gaps.backup
   "Dated copies of the database. clojure -M:backup makes one, and so does saving an import.
-  To restore: stop the site, then copy a backup over bike_gaps.db."
+  To restore: see DEPLOY.md."
   (:require [bike-gaps.db :as db]
             [bike-gaps.settings :as settings]
             [clojure.java.io :as io]
