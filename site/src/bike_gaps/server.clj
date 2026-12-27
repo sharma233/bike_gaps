@@ -1,12 +1,16 @@
 (ns bike-gaps.server
   (:require [bike-gaps.db :as db]
+            [bike-gaps.decisions :as decisions]
             [bike-gaps.feedback :as feedback]
             [bike-gaps.gaps :as gaps]
+            [bike-gaps.login :as login]
             [bike-gaps.views :as views]
+            [clojure.string :as str]
             [reitit.ring :as ring]
             [ring.adapter.jetty :as jetty]
             [ring.middleware.cookies :refer [wrap-cookies]]
-            [ring.middleware.params :refer [wrap-params]]))
+            [ring.middleware.params :refer [wrap-params]]
+            [ring.middleware.session :refer [wrap-session]]))
 
 (defn- html [body]
   {:status 200
@@ -19,6 +23,11 @@
   [request]
   (get-in request [:cookies "visitor" :value]))
 
+(defn- admin?
+  "Whether I'm logged in. The session is kept on the server, so visitors can't edit it."
+  [request]
+  (boolean (get-in request [:session :admin])))
+
 (defn- home [_] (html (views/home)))
 
 (defn- gap-list [{:keys [query-params]}]
@@ -27,7 +36,9 @@
 
 (defn- find-gap [{{:keys [id]} :path-params :as request}]
   (when-let [gap (some-> (parse-long id) gaps/by-id)]
-    (assoc gap :feedback (feedback/summary (:id gap) (visitor request)))))
+    (assoc gap
+           :feedback (feedback/summary (:id gap) (visitor request))
+           :admin (admin? request))))
 
 (defn- gap-page [request]
   (if-let [gap (find-gap request)]
@@ -51,7 +62,7 @@
   [request gap]
   (cond
     (not (get-in request [:headers "hx-request"])) {:status 403 :body "Please answer from the site"}
-    (not= 1 (:active gap)) {:status 404 :body "No such gap"}))
+    (or (not= 1 (:active gap)) (:hidden gap)) {:status 404 :body "No such gap"}))
 
 (defn- answer
   "Saves an answer, and gives the visitor a cookie so they can change it later."
@@ -76,6 +87,52 @@
         (do (feedback/reason! (:id gap) (visitor request) reason)
             (question gap (visitor request))))))
 
+;; Hiding gaps
+
+(def ^:private refresh
+  "Has htmx reload the page, since the list, the map and the counts all change."
+  {:status 200 :headers {"HX-Refresh" "true"} :body ""})
+
+(defn- refuse-admin [request gap]
+  (cond
+    (not (admin? request)) {:status 403 :body "Please log in"}
+    (not (get-in request [:headers "hx-request"])) {:status 403 :body "Please use the site"}
+    (nil? gap) {:status 404 :body "No such gap"}))
+
+(defn- future-date?
+  "Whether this text is a real date after today."
+  [text]
+  (try (.isAfter (java.time.LocalDate/parse text) (java.time.LocalDate/now))
+       (catch java.time.format.DateTimeParseException _ false)))
+
+(defn- hide [{:keys [form-params] :as request}]
+  (let [gap (find-gap request)
+        reason (str/trim (get form-params "reason" ""))
+        until (not-empty (get form-params "until"))]  ; a date left empty arrives as ""
+    (or (refuse-admin request gap)
+        (when (or (= "" reason) (and until (not (future-date? until))))
+          {:status 400 :body "Needs a reason, and any date has to be after today"})
+        (do (decisions/hide! gap reason until)
+            refresh))))
+
+(defn- show [request]
+  (let [gap (find-gap request)]
+    (or (refuse-admin request gap)
+        (do (decisions/show! gap)
+            refresh))))
+
+(defn- login-page [request] (html (views/login (admin? request) false)))
+
+(defn- go [path] {:status 303 :headers {"Location" path} :body ""})
+
+(defn- log-in [{:keys [form-params]}]
+  (if (login/correct? (get form-params "password"))
+    (assoc (go "/login") :session {:admin true})
+    (do (Thread/sleep 1000)  ; slows down guessing
+        (assoc (html (views/login false true)) :status 403))))
+
+(defn- log-out [_] (assoc (go "/login") :session nil))
+
 (defn- more [{{:keys [type]} :path-params}]
   (if (views/info type)
     (html (views/fragment (views/more-gaps type)))
@@ -96,15 +153,22 @@
      ["/gap/:id" {:get gap-page}]
      ["/gap/:id/answer/:answer" {:post answer}]
      ["/gap/:id/reason/:reason" {:post reason}]
+     ["/gap/:id/hide" {:post hide}]
+     ["/gap/:id/show" {:post show}]
+     ["/login" {:get login-page :post log-in}]
+     ["/logout" {:post log-out}]
      ["/panel/:id" {:get panel}]
      ["/more/:type" {:get more}]
      ["/gaps.geojson" {:get gap-shapes}]
      ["/lanes.geojson" {:get lanes}]
      ["/assets/*" (ring/create-resource-handler)]])
    (ring/create-default-handler)
-   {:middleware [wrap-params wrap-cookies]}))
+   {:middleware [wrap-params wrap-cookies
+                 [wrap-session {:cookie-name "session"
+                                :cookie-attrs {:http-only true :same-site :lax :max-age (* 60 60 24 30)}}]]}))
 
 (defn -main []
   (db/create-tables! @db/database)
-  (println "http://localhost:3000 with" (gaps/total) "gaps")
+  (println "http://localhost:3000 with" (gaps/total) "gaps."
+           (if (login/on?) "Log in at /login" "Login is off: set BIKE_GAPS_PASSWORD to turn it on"))
   (jetty/run-jetty app {:host "127.0.0.1" :port 3000}))

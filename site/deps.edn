@@ -8,7 +8,7 @@
         com.github.seancorfield/next.jdbc {:mvn/version "1.4.72"}
         org.xerial/sqlite-jdbc {:mvn/version "3.55.0.0"}}
  :aliases {:test {:extra-paths ["test"]
-                  :main-opts ["-e" "(def tests '[bike-gaps.matching-test bike-gaps.import-test bike-gaps.feedback-test]) (apply require 'clojure.test tests) (System/exit (if (clojure.test/successful? (apply clojure.test/run-tests tests)) 0 1))"]
+                  :main-opts ["-e" "(def tests '[bike-gaps.matching-test bike-gaps.import-test bike-gaps.feedback-test bike-gaps.decisions-test]) (apply require 'clojure.test tests) (System/exit (if (clojure.test/successful? (apply clojure.test/run-tests tests)) 0 1))"]
                   :jvm-opts ["--enable-native-access=ALL-UNNAMED"]}
            :run {:main-opts ["-m" "bike-gaps.server"]
                  :jvm-opts ["--enable-native-access=ALL-UNNAMED"]}

@@ -1,6 +1,7 @@
 (ns bike-gaps.feedback
   "Riders' answers about a gap: is it really there?"
-  (:require [bike-gaps.db :as db]))
+  (:require [bike-gaps.db :as db]
+            [bike-gaps.gaps :as gaps]))
 
 (def answers
   "The answers a rider can give, in the order the buttons show them. Some lead to a second question."
@@ -36,17 +37,15 @@
 (defn answer!
   "Saves a visitor's answer. Answering the same gap again replaces their old one,
   and clears their reason if the answer is different."
-  [{:keys [id street box last_seen]} visitor answer]
-  (let [middle (fn [a b] (/ (+ (a box) (b box)) 2))]
-    (db/query "insert into responses (gap_id, visitor, answer, street, location, data_version, created_at)
-               values (?, ?, ?, ?, ?, ?, ?)
-               on conflict (gap_id, visitor) do update set
-                 reason = case when answer = excluded.answer then reason end,
-                 answer = excluded.answer, street = excluded.street, location = excluded.location,
-                 data_version = excluded.data_version, created_at = excluded.created_at"
-              id (anonymous visitor id) answer street
-              (format "%.5f,%.5f" (middle :south :north) (middle :west :east))
-              last_seen (str (java.time.Instant/now)))))
+  [{:keys [id street last_seen] :as gap} visitor answer]
+  (db/query "insert into responses (gap_id, visitor, answer, street, location, data_version, created_at)
+             values (?, ?, ?, ?, ?, ?, ?)
+             on conflict (gap_id, visitor) do update set
+               reason = case when answer = excluded.answer then reason end,
+               answer = excluded.answer, street = excluded.street, location = excluded.location,
+               data_version = excluded.data_version, created_at = excluded.created_at"
+            id (anonymous visitor id) answer street (gaps/location gap)
+            last_seen (str (java.time.Instant/now))))
 
 (defn reason!
   "Saves why a visitor gave their answer."

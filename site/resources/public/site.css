@@ -48,6 +48,14 @@ main section > p { margin: 0; padding: 0 16px 8px; color: var(--soft); font-size
 .answers button:hover, .reasons button:hover { background: #f3f4f6; }
 .answers button[aria-pressed=true], .reasons button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
 #panel .thanks { color: var(--soft); }
+.admin { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.admin summary { cursor: pointer; font-weight: 600; }
+.admin label, .login label { display: block; margin-top: 10px; }
+.admin input, .login input { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 4px 8px;
+                             border: 1px solid #c5cad3; border-radius: 8px; background: #fff; font: inherit; font-size: 16px; }
+.admin form button, .login button { min-height: 44px; margin-top: 10px; padding: 4px 16px; border: 0; border-radius: 8px;
+                                    background: var(--ink); color: #fff; }
+.login { max-width: 360px; }
 #panel ol { margin: 4px -16px 0; border-top: 1px solid var(--line); }
 #panel li:last-child .gap { border-bottom: 0; }
 #panel .where { color: var(--soft); }

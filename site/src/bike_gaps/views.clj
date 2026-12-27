@@ -122,14 +122,27 @@
                 (choice (str "/gap/" id "/reason/") reason (:reason mine) label))]))
      (when mine [:p.thanks "Thanks! You can tap again to change your answer."])]))
 
-(defn- current-details [{:keys [type status] :as gap}]
+(defn- hide-form
+  "Only for me, once I'm logged in."
+  [{:keys [id]}]
+  [:details.admin
+   [:summary "Hide this gap"]
+   [:form {:hx-post (str "/gap/" id "/hide")}
+    [:label "Why? (only you see this)"
+     [:input {:name "reason" :required true :maxlength 500 :autocomplete "off"}]]
+    [:label "Hide until (optional)"
+     [:input {:name "until" :type "date" :min (str (.plusDays (java.time.LocalDate/now) 1))}]]
+    [:button "Hide it"]]])
+
+(defn- current-details [{:keys [type status admin] :as gap}]
   (list
    [:p (get-in info [type :about])]
    (when status
      [:p.status (if (= status "needs checking")
                   "We still need to check what's there today."
                   (str "Today: " status))])
-   (question gap)))
+   (question gap)
+   (when admin (hide-form gap))))
 
 (defn- readable-date
   "Turns 2026-12-26T16:02:26Z into December 26, 2026."
@@ -137,26 +150,44 @@
   (.format (java.time.LocalDate/parse (subs time 0 10))
            (java.time.format.DateTimeFormatter/ofPattern "MMMM d, yyyy" java.util.Locale/US)))
 
+(defn- bounds
+  "Tells the map where to zoom for a gap that isn't drawn on it."
+  [{{:keys [west south east north]} :box}]
+  {:data-bounds (str [west south east north])})
+
 (def gone-message "This gap is no longer in our data.")
+(def hidden-message "We’ve taken this gap off the map.")
+
+(defn- hidden-details [{:keys [id hidden admin] :as gap}]
+  (list
+   [:p (bounds gap) hidden-message]
+   (when admin
+     [:div.admin
+      [:p "Hidden on " (readable-date (:created_at hidden)) ": " (:reason hidden)]
+      (when-let [until (:review_on hidden)]
+        [:p "It comes back on " (readable-date until) "."])
+      [:form {:hx-post (str "/gap/" id "/show")}
+       [:button "Show it again"]]])))
 
 (defn- gone-details
-  "For a gap that's no longer in our data. The bounds tell the map where it was."
-  [{:keys [last_seen now-there box]}]
-  (let [{:keys [west south east north]} box]
-    (list
-     [:p {:data-bounds (str [west south east north])}
-      gone-message " We last saw it on " (readable-date last_seen) "."]
-     (when (seq now-there)
-       (list [:p "In the same spot now:"]
-             [:ol (map gap-row now-there)])))))
+  "For a gap that's no longer in our data."
+  [{:keys [last_seen now-there] :as gap}]
+  (list
+   [:p (bounds gap) gone-message " We last saw it on " (readable-date last_seen) "."]
+   (when (seq now-there)
+     (list [:p "In the same spot now:"]
+           [:ol (map gap-row now-there)]))))
 
-(defn panel [{:keys [street type active] :as gap}]
+(defn panel [{:keys [street type active hidden] :as gap}]
   (list
    [:button.close {:aria-label "Close"} "×"]
    [:p.kind (dot gap) (get-in info [type :one])]
    [:h2 street]
    [:p.where (str/join " · " (remove nil? [(where gap) (length gap)]))]
-   (if (= 1 active) (current-details gap) (gone-details gap))))
+   (cond
+     (not= 1 active) (gone-details gap)
+     hidden (hidden-details gap)
+     :else (current-details gap))))
 
 (defn fragment [content]
   (str (h/html content)))
@@ -209,13 +240,35 @@
 
 (defn gap-page
   "The site with this gap open. This is the link people share."
-  [{:keys [street type active] :as gap}]
+  [{:keys [street type active hidden] :as gap}]
   (let [{:keys [one about]} (info type)
         place (str/join ", " (remove nil? [street (where gap)]))]
-    (page (str one ": " place " | Minneapolis bike gaps") (if (= 1 active) about gone-message) (site gap))))
+    (page (str one ": " place " | Minneapolis bike gaps")
+          (cond (not= 1 active) gone-message
+                hidden hidden-message
+                :else about)
+          (site gap))))
 
 (defn not-found []
   (page "Gap not found | Minneapolis bike gaps" tagline
         [:header
          [:h1 "We couldn’t find that gap"]
          [:p "The link may be wrong. " [:a {:href "/"} "See all the gaps"]]]))
+
+(defn login
+  "The login page, or a log out button if I'm already logged in."
+  [admin wrong]
+  (page "Log in | Minneapolis bike gaps" tagline
+        [:header.login
+         (if admin
+           [:form {:method "post" :action "/logout"}
+            [:h1 "You’re logged in"]
+            [:p "Open any gap to hide it. " [:a {:href "/"} "See all the gaps"]]
+            [:button "Log out"]]
+           [:form {:method "post" :action "/login"}
+            [:h1 "Log in"]
+            (when wrong [:p {:role "alert"} "That password isn’t right."])
+            [:label "Password"
+             [:input {:name "password" :type "password" :required true :autofocus true
+                      :autocomplete "current-password"}]]
+            [:button "Log in"]])]))

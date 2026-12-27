@@ -8,15 +8,15 @@
 
 (defn total
   "How many gaps there are, in all or of one type."
-  ([] (:n (first (query "select count(*) as n from gaps where active = 1"))))
-  ([type] (:n (first (query "select count(*) as n from gaps where active = 1 and type = ?" type)))))
+  ([] (:n (first (query "select count(*) as n from shown_gaps"))))
+  ([type] (:n (first (query "select count(*) as n from shown_gaps where type = ?" type)))))
 
 (defn top
   "The first n gaps of one type, longest first. Dead ends have no length, so they go by street name."
   [n type]
   (query "select id, type, status, street, cross_streets, miles
-          from gaps
-          where active = 1 and type = ?
+          from shown_gaps
+          where type = ?
           order by miles desc, street, id
           limit ?"
          type n))
@@ -29,10 +29,16 @@
 (defn- add-box [gap]
   (assoc gap :box (matching/box (json/read-str (:shape gap) :key-fn keyword))))
 
+(defn location
+  "The middle of a gap's box, as \"latitude,longitude\"."
+  [{:keys [box]}]
+  (let [middle (fn [a b] (/ (+ (a box) (b box)) 2))]
+    (format "%.5f,%.5f" (middle :south :north) (middle :west :east))))
+
 (defn- now-there
   "Up to 5 current gaps in the same spot as one that's gone, starting with the same street."
   [gone]
-  (->> (query "select * from gaps where active = 1")
+  (->> (query "select * from shown_gaps")
        (map add-box)
        (filter #(matching/touching? gone %))
        (sort-by (fn [gap] [(not= (:street gone) (:street gap))
@@ -40,11 +46,12 @@
        (take 5)))
 
 (defn by-id
-  "One gap, or nil. If it's no longer in our data, :now-there has the current gaps in its place."
+  "One gap, or nil. If it's hidden, :hidden has the decision.
+  If it's no longer in our data, :now-there has the current gaps in its place."
   [id]
   (when-let [gap (some-> (first (query "select * from gaps where id = ?" id)) add-box)]
     (if (= 1 (:active gap))
-      gap
+      (assoc gap :hidden (first (query "select * from hidden_gaps where gap_id = ?" id)))
       (assoc gap :now-there (now-there gap)))))
 
 (defn geojson
@@ -52,7 +59,7 @@
   []
   (json/write-str
    {:type "FeatureCollection"
-    :features (for [{:keys [id type status shape]} (query "select id, type, status, shape from gaps where active = 1")]
+    :features (for [{:keys [id type status shape]} (query "select id, type, status, shape from shown_gaps")]
                 {:type "Feature"
                  :properties {:id id :type type :status status}
                  :geometry (json/read-str shape)})}))

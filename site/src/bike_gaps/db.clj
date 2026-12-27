@@ -47,7 +47,29 @@
       data_version  text not null,         -- which export they were looking at
       created_at    text not null,
       unique (gap_id, visitor)             -- one answer each
-    ) strict"])
+    ) strict"
+
+   "create table if not exists decisions (
+      id          integer primary key,
+      gap_id      integer not null references gaps (id),
+      action      text not null check (action in ('hide', 'show')),
+      reason      text,                    -- a private note
+      review_on   text,                    -- the day a hidden gap comes back, if there is one
+      street      text,                    -- street and location at the time
+      location    text not null,
+      created_at  text not null
+    ) strict"
+
+   ;; Views are saved queries that you can read like tables
+   "create view if not exists hidden_gaps as
+      select * from decisions
+      where id in (select max(id) from decisions group by gap_id)  -- the latest for each gap
+        and action = 'hide'
+        and (review_on is null or review_on > date('now', 'localtime'))"
+
+   "create view if not exists shown_gaps as
+      select * from gaps
+      where active = 1 and id not in (select gap_id from hidden_gaps)"])
 
 (defn connect
   "A source of connections to the database in this file."
