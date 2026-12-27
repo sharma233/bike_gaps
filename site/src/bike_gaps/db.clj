@@ -25,6 +25,14 @@
       active         integer not null default 1 check (active in (0, 1)),
       last_seen      text not null,
       unique (city_id, script_id)
+    ) strict"
+
+   "create table if not exists reviews (
+      id          integer primary key,
+      gap_id      integer not null references gaps (id),
+      reason      text not null,           -- what to check, in plain words
+      created_at  text not null,
+      done        integer not null default 0 check (done in (0, 1))
     ) strict"])
 
 (defn connect
