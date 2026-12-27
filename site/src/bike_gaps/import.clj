@@ -1,7 +1,8 @@
 (ns bike-gaps.import
   "Brings the gaps that bike_gaps.py exports into the database.
   clojure -M:import shows what would change, and clojure -M:import save saves it."
-  (:require [bike-gaps.db :as db]
+  (:require [bike-gaps.backup :as backup]
+            [bike-gaps.db :as db]
             [bike-gaps.matching :as matching]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
@@ -109,7 +110,10 @@
     (db/create-tables! db)
     (try
       (if (= command "save")
-        (do (report (save! db file)) (println "Saved."))
+        (do (changes db file)  ; stops here if the export isn't newer
+            (println "Backed up to" (str (backup/backup! db backup/folder)))
+            (report (save! db file))
+            (println "Saved."))
         (do (report (changes db file)) (println "Nothing saved yet. To save: clojure -M:import save")))
       (catch clojure.lang.ExceptionInfo e
         (println (ex-message e))
